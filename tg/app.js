@@ -1,8 +1,22 @@
 'use strict'
 const $=id=>document.getElementById(id)
 const canvas=$('screen'),ctx=canvas.getContext('2d',{alpha:false}),pics={}
-ctx.imageSmoothingEnabled=false
-ctx.translate(-128,0)
+const mouse=matchMedia('(hover:hover) and (pointer:fine)')
+function desktop(){
+ const platform=tg?.platform
+ if(['tdesktop','macos','unigram'].includes(platform))return true
+ if(['android','android_x','ios'].includes(platform))return false
+ return mouse.matches
+}
+function layout(){
+ const pc=desktop()&&mode==='play'
+ $('stage').classList.toggle('desktop',pc)
+ canvas.width=pc?640:512
+ ctx.imageSmoothingEnabled=false
+ if(!pc)ctx.translate(-128,0)
+ if(loaded)field()
+}
+mouse.addEventListener('change',()=>{clearInput();layout()})
 const stateKey='fitznik.telegram.ru.1.v1'
 let progress=Array(63).fill(0),idx=0,speed=0,sound=true,music=true,vibration=true,storageOK=true
 let g,now=0,elapsed=0,deathAt=0,finishedAt=0,frameTime=0,autoplay=false,mode='home',modal='',loaded=false,loadId=0
@@ -100,6 +114,7 @@ function telegram(){
  const app=window.Telegram?.WebApp
  if(tg||!app||app.platform==='unknown')return
  tg=app
+ layout()
  tg.onEvent('viewportChanged',safeArea)
  if(tg.isVersionAtLeast('6.1')){
   tg.BackButton.onClick(back)
@@ -139,6 +154,7 @@ function prepare(i,playing,auto=false){
  const ticket=++loadId
  loaded=false;idx=i;mode=playing?'play':'home';autoplay=auto;elapsed=0;typed=''
  g=game(levels[idx]);pics.river=null
+ layout()
  const title=g.l.Title,num=(idx>=54?'Бонус '+(idx-53):'Уровень '+(idx+1))
  $('stage').dataset.mode=mode
  headerIcon('left',playing?'pause':'gear',playing?'Пауза':'Настройки')
@@ -152,6 +168,7 @@ function prepare(i,playing,auto=false){
  counter()
  if(playing&&!auto)save()
  const need=[...core,g.l.Background.toLowerCase()]
+ if(playing)need.push('sidepanel.jpg')
  const types=new Set(g.units.map(u=>u.k))
  if(types.has('Water'))need.push('waterbw.jpg','watertemplates.jpg')
  if(types.has('Spider'))need.push('spider.png')
@@ -341,15 +358,15 @@ function dialog(key,value){
    panel(key,'Как играть')
    line('Помоги Фитцу собрать все ключи и дойти до выхода. Если заберёшь и все самоцветы, получишь звезду.')
    line('Движение','h2')
-   line('Нажми стрелку для одного шага. Удерживай её для движения и веди палец по крестовине, чтобы повернуть.')
+   line('Нажми стрелку для одного шага. Удерживай её для движения. На сенсорном экране веди палец по крестовине, чтобы повернуть.')
    line('Камни и вода','h2')
    line('Толкай камни по одному. Камень в воде становится опорой. Через завал можно пройти, но сначала расчисти его, если хочешь протолкнуть камень.')
    line('Змеи и пауки','h2')
    line('Змея видит вправо и влево. Прячься за преградами. Пауки бегают вдоль стен. Запертый паук взрывается и разрушает соседние камни.')
    line('Бомбы','h2')
-   line('Можно нести до трёх бомб. Нажми круглую кнопку справа и отойди минимум на две клетки. Цифра на кнопке показывает запас.')
+   line('Можно нести до трёх бомб. Нажми пробел или круглую кнопку на экране телефона и отойди минимум на две клетки.')
    line('На клавиатуре','h2')
-   line('Стрелки для движения, пробел для бомбы, R для повтора, Esc для паузы. В паузе доступны настройки и показ решения.')
+   line('Стрелки для движения, пробел для бомбы, R для повтора, Esc для паузы, F для полного экрана. В паузе доступны настройки и показ решения.')
    add('Понятно',back,true);break
   case 'pause':
    panel(key,autoplay?'Показ решения':'Пауза')
@@ -405,6 +422,7 @@ function back(){
  dismiss()
 }
 $('left').onclick=()=>{if(mode==='home')options();else back()}
+$('panelMenu').onclick=back
 $('wide').onclick=fullscreen
 $('begin').onclick=()=>openLevel(idx)
 $('levels').onclick=selectLevel

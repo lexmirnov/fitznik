@@ -8,11 +8,11 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://telegram.org/js/; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'">
 <title>Fitznik · Игра</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2">
 <script async src="https://telegram.org/js/telegram-web-app.js?65" id="sdk"></script>
 <script defer src="maps.js"></script>
-<script defer src="board.js"></script>
-<script defer src="app.js"></script>
+<script defer src="board.js?v=2"></script>
+<script defer src="app.js?v=2"></script>
 </head>
 <body>
 <svg style="position:absolute;width:0;height:0" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -36,10 +36,11 @@
 <button id="left" class="icon" aria-label="Настройки"><svg><use href="#gear"/></svg></button>
 <div id="logo" role="img" aria-label="Fitznik"></div>
 <div class="caption"><small id="number"></small><strong id="title"></strong></div>
+<div id="shortcuts"><span>Стрелки · ход</span><span>Пробел · бомба</span><span>R · заново</span><span>F · экран</span></div>
 <button id="wide" class="icon" aria-label="Полный экран"><svg><use href="#expand"/></svg></button>
 </header>
 <section id="view">
-<div id="border"><canvas id="screen" width="512" height="480" aria-label="Игровое поле 16 на 15 клеток"></canvas><div id="loading" role="status">Загрузка…</div></div>
+<div id="border"><canvas id="screen" width="512" height="480" aria-label="Игровое поле 16 на 15 клеток"></canvas><button id="panelMenu" aria-label="Меню"></button><div id="loading" role="status">Загрузка…</div></div>
 </section>
 <div id="homeTitle"><small id="homeNumber"></small><strong id="homeName"></strong></div>
 <div id="start">

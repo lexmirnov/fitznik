@@ -156,8 +156,30 @@ function floor(f){
   tile('basictiles.png',t>>16,i);tile('basictiles.png',t>>8&255,i)
  }
 }
+function label(str,a,b,size=18,color='#411c06',width=600,bold=true){
+ ctx.font=(bold?'bold ':'')+size+'px Arial,sans-serif';ctx.textBaseline='middle';ctx.textAlign='center'
+ ctx.fillStyle='#ffdc8c84';ctx.fillText(str,a+1,b+1,width)
+ ctx.fillStyle=color;ctx.fillText(str,a,b,width)
+}
+function sidePanel(){
+ draw('sidepanel.jpg',0,0)
+ label(''+g.l.no,100,81,20,'#341803',42,false)
+ let text=g.l.Title.split(' '),rows=['']
+ for(let word of text){
+  let s=rows.at(-1)
+  if(s&&(s+' '+word).length>12)rows.push(word)
+  else rows[rows.length-1]=(s+' '+word).trim()
+ }
+ rows.forEach((s,i)=>label(s,64,142+19*(i-(rows.length-1)/2),17,'#381a08',117,false))
+ let count=(v,n)=>[v,n].map(i=>String(i).padStart(2,'0')).join('/')
+ label(count(g.keys,g.nk),64,247,19,'#351700',75)
+ label(count(g.gems,g.ng),64,316,19,'#351700',75)
+ g.pack.forEach((u,i)=>part('basegfx.png',0,320,32,32,22+26*i,377,27,27))
+ if(autoplay)label('Показ',64,368,15,'#fff1c5')
+}
 function field(){
  const f=Math.floor(now/55),a=Math.min(1,elapsed/period()),l=g.l
+ if(canvas.width===640)sidePanel()
  floor(f)
  for(let u of g.units){
   if(u.gone||u.taken||u.k==='Info'||u.k==='Player')continue
