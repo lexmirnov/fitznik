@@ -11,13 +11,16 @@ function desktop(){
 function layout(){
  const pc=desktop()&&mode==='play'
  $('stage').classList.toggle('desktop',pc)
+ if(pc)$('wide').before($('undo'))
+ else $('tools').prepend($('undo'))
  canvas.width=pc?640:512
  ctx.imageSmoothingEnabled=false
  if(!pc)ctx.translate(-128,0)
  if(loaded)field()
 }
 mouse.addEventListener('change',()=>{clearInput();layout()})
-let progress=Array(63).fill(0),idx=0,speed=0,sound=true,music=true,vibration=true
+const historyMoves=[]
+let progress=Array(63).fill(0),idx=0,speed=0,sound=true,music=true,vibration=true,undoEnabled=false
 let g,now=0,elapsed=0,deathAt=0,finishedAt=0,frameTime=0,autoplay=false,mode='home',modal='',loaded=false,loadId=0
 let tg,active=true,toastTimer,typed='',returnPage=''
 const logError=e=>console.warn(e)
@@ -28,14 +31,14 @@ function toast(text){
 const saves=createProgress(window.Telegram?.WebApp,applySync)
 progress=saves.data.progress.slice()
 idx=saves.data.idx
-;({speed=0,sound=true,music=true,vibration=true}=saves.settings)
+;({speed=0,sound=true,music=true,vibration=true,undoEnabled=false}=saves.settings)
 function save(){
- saves.preferences({speed,sound,music,vibration})
+ saves.preferences({speed,sound,music,vibration,undoEnabled})
  if(!saves.localOK)toast('На устройстве не удалось сохранить настройки')
 }
 let waitingForInput=false,lastBoard='',attemptStamp=0,attemptReset=0
 function remember(reset=false,position){
- saves.record(idx,progress,reset,position)
+ saves.record(idx,progress,reset,position,!reset&&!!g.done&&!autoplay)
  attemptStamp=saves.data.updated
  if(!saves.localOK)toast('Локальное сохранение недоступно')
 }
@@ -47,6 +50,7 @@ function resumeButton(){
 }
 function applySync(data){
  progress=data.progress.slice()
+ updateUndo()
  resumeButton()
  if(mode==='play'&&!autoplay&&attemptReset!==data.reset&&modal!=='resetElsewhere'){
   panel('resetElsewhere','Прогресс сброшен')
@@ -166,6 +170,45 @@ function telegram(){
  }
  resumeSync()
 }
+function updateUndo(){
+ const el=$('undo')
+ el.hidden=!undoEnabled||mode!=='play'||autoplay
+ if(el.hidden)return
+ const price=saves.cost(false)
+ el.querySelector('span').textContent=price+' ★'
+ el.disabled=!historyMoves.length||!!g.done||!!g.dead
+ el.title='Отмена хода · '+price+' ★ · в запасе '+saves.balance()+' ★'
+ el.setAttribute('aria-label',el.title)
+}
+function askUndo(){
+ if(!undoEnabled||!historyMoves.length||autoplay||g.done||mode!=='play')return
+ const dead=!!g.dead,price=saves.cost(dead),balance=saves.balance()
+ panel('undo',dead?'Отменить гибель?':'Отменить ход?')
+ line('В запасе '+balance+' ★. Стоимость отмены — '+price+' ★.')
+ if(balance>=price){
+  line('Следующая отмена — '+price*2+' ★. После прохождения уровня цена вернётся к 1 ★.')
+  add('Отменить ход за '+price+' ★',async()=>{
+   panel('pay','Проверяем баланс…')
+   const position=historyMoves.at(-1)
+   const error=await saves.purchase(position,dead,price,attemptStamp)
+   if(modal!=='pay')return
+   if(error){
+    if(dead)dialog('dead')
+    else dialog('pause')
+    toast(error);return
+   }
+   historyMoves.pop()
+   attemptStamp=saves.data.updated
+   g=restorePosition(levels[idx],position)
+   lastBoard=JSON.stringify([position.rows,position.pack])
+   elapsed=0;waitingForInput=true
+   counter();updateUndo();dismiss()
+   if(!active||document.hidden)suspend()
+   toast('Ход отменён. Осталось '+saves.balance()+' ★')
+  })
+ }else line('Не хватает '+(price-balance)+' ★. Собери все самоцветы на уровне без звезды.')
+ add('Назад',back,true)
+}
 function counter(){
  const k=g.keys+'/'+g.nk,j=g.gems+'/'+g.ng,b=''+g.pack.length
  if($('keys').textContent!==k)$('keys').textContent=k
@@ -187,6 +230,7 @@ function prepare(i,playing,auto=false,position){
  clearInput()
  const ticket=++loadId
  loaded=false;idx=i;mode=playing?'play':'home';autoplay=auto;elapsed=0;typed=''
+ historyMoves.length=0
  waitingForInput=!!position
  lastBoard=position?JSON.stringify([position.rows,position.pack]):''
  attemptReset=saves.data.reset
@@ -202,6 +246,7 @@ function prepare(i,playing,auto=false,position){
  resumeButton()
  $('loading').textContent='Загрузка…';$('loading').hidden=false
  $('restart').disabled=auto
+ updateUndo()
  dismiss()
  counter()
  if(playing&&!auto&&!position)remember()
@@ -231,7 +276,13 @@ function tick(){
  const cmd=autoplay?g.l.s[g.tick]:(moves[queue.shift()||held.at(-1)]||0)+Number(bomb)
  bomb=false
  if(cmd===undefined){dialog('pause');toast('Запись завершена');return}
+ const before=undoEnabled&&!autoplay&&cmd?capturePosition(g):null
  step(g,cmd);counter()
+ if(before&&(g.p.i!==g.p.prev||g.events.includes('DropBomb'))){
+  historyMoves.push(before)
+  if(historyMoves.length>6)historyMoves.shift()
+  updateUndo()
+ }
  for(const name of g.events)fx(name)
  if(g.events.includes('DropBomb'))fx('CherryBombFuse')
  if(g.dead){
@@ -337,7 +388,7 @@ function panel(key,title){
  saves.flush()
  clearInput();modal=key;$('overlay').hidden=false;$('stage').inert=true
  $('heading').textContent=title;$('body').replaceChildren();$('body').scrollTop=0
- $('close').hidden=key==='load'
+ $('close').hidden=key==='load'||key==='pay'
  syncButtons();soundtrack()
 }
 function dismiss(){
@@ -392,6 +443,8 @@ function options(){
   function display(){btn.textContent=name+' · '+(get()?'вкл':'выкл');btn.setAttribute('aria-pressed',String(get()))}
   display()
  }
+ option('Отмена ходов',()=>undoEnabled,()=>{undoEnabled=!undoEnabled;updateUndo()})
+ line('В запасе '+saves.balance()+' ★. Отмена — '+saves.cost(false)+' ★. Каждая звезда за уровень начисляется один раз.')
  option('Звуки',()=>sound,()=>{sound=!sound;if(mainGain)mainGain.gain.value=sound?.62:0;if(sound)fx('MenuSelect')})
  option('Музыка',()=>music,()=>{music=!music})
  if(tg?.isVersionAtLeast('6.1'))option('Вибрация',()=>vibration,()=>{vibration=!vibration;haptic()})
@@ -426,6 +479,9 @@ function dialog(key,value){
    line('Змея видит вправо и влево. Прячься за преградами. Пауки бегают вдоль стен. Запертый паук взрывается и разрушает соседние камни.')
    line('Бомбы','h2')
    line('Можно нести до трёх бомб. Нажми пробел или круглую кнопку на экране телефона и отойди минимум на две клетки.')
+   line('Отмена ходов','h2')
+   line('Включи отмену в настройках. Кнопка со стрелкой назад или Z возвращает позицию перед шагом или установкой бомбы. Доступны ходы текущей попытки на этом устройстве. После загрузки сохранения история начинается заново.')
+   line('Цена растёт вдвое от 1 ★. После гибели отмена стоит минимум 8 ★. Только прохождение уровня сбрасывает цену. Звёзды на карте остаются. В Telegram для списания нужна связь.')
    line('На клавиатуре','h2')
    line('Стрелки для движения, пробел для бомбы, R для повтора, Esc для паузы, F для полного экрана. В паузе доступны настройки и показ решения.')
    add('Понятно',back,true);break
@@ -453,6 +509,7 @@ function dialog(key,value){
    const messages={Snake:['Змея заметила тебя.','Берегись огня змеи!','Спрячься за камнем.'],Spider:['Паук тебя догнал.','Не подходи к пауку!','Попробуй запереть паука.'],CherryBomb:['Слишком близко к взрыву!','Фитиль оказался коротким.','Стой подальше от бомбы!']}
    const items=messages[g.dead.k]
    line(items[Math.floor(Math.random()*items.length)])
+   if(undoEnabled&&historyMoves.length&&!autoplay)add('Отменить гибель · '+saves.cost(true)+' ★',askUndo)
    add('Заново',retry,true);add('К уровням',selectLevel);add('В меню',home);break
   }
   case 'done':
@@ -471,6 +528,8 @@ function dialog(key,value){
  }
 }
 function back(){
+ if(modal==='pay')return
+ if(modal==='undo'&&g.dead){dialog('dead');return}
  if(!modal){if(mode==='play'&&!g.dead&&!g.done)dialog('pause');return}
  if(modal==='load'||modal==='resetElsewhere'){home();return}
  if(modal==='credits'||modal==='clear'||modal==='rules'&&returnPage==='options'){options();return}
@@ -489,6 +548,7 @@ $('wide').onclick=fullscreen
 $('begin').onclick=continueGame
 $('levels').onclick=selectLevel
 $('rules').onclick=()=>{returnPage='';dialog('rules')}
+$('undo').onclick=askUndo
 $('restart').onclick=()=>{if(available())dialog('restart')}
 $('close').onclick=back
 document.addEventListener('pointerdown',unlock)
@@ -497,6 +557,7 @@ window.addEventListener('keydown',e=>{
  if(e.ctrlKey||e.altKey||e.metaKey||e.repeat)return
  const k=e.code
  if(k==='Escape'){e.preventDefault();back();return}
+ if(k==='KeyZ'&&(!modal||modal==='dead')){askUndo();return}
  if(k==='KeyR'&&mode==='play'&&(!modal||modal==='dead')){retry();return}
  if(modal){
   if(k==='Space'&&modal==='dead'){e.preventDefault();retry()}

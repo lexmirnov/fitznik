@@ -9,13 +9,18 @@ function createProgress(app,changed){
  const localKey=account?base+'.'+user:base
  const prefix='fitz1_v1_'
  const slotKey=/^fitz1_v1_[a-f0-9]{32}$/
- const blank=()=>({progress:Array(63).fill(0),idx:0,updated:0,reset:0})
+ const initial={spent:0,price:1,won:0}
+ const blank=()=>({progress:Array(63).fill(0),idx:0,updated:0,reset:0,...initial})
  const time=v=>Number.isSafeInteger(v)&&v>=0
  function read(v){
   if(!Array.isArray(v?.progress)||v.progress.length!==63||!v.progress.every(n=>n===0||n===1||n===2)||
      !Number.isInteger(v.idx)||v.idx<0||v.idx>=63||!time(v.updated)||!time(v.reset)||v.updated<v.reset)
    throw Error('Некорректная запись Fitznik')
   const value={progress:v.progress,idx:v.idx,updated:v.updated,reset:v.reset}
+  const {spent=0,price=1,won=0}=v
+  if(!time(spent)||spent>v.progress.filter(n=>n===2).length||![1,2,4,8,16,32,64].includes(price)||!time(won)||won>v.updated)
+   throw Error('Некорректный баланс звёзд')
+  Object.assign(value,{spent,price,won})
   if(v.position){
    if(validPosition(levels[v.idx],v.position))value.position=v.position
    else console.warn('Позиция не читается. Уровень начнётся сначала.')
@@ -25,7 +30,9 @@ function createProgress(app,changed){
  function merge(a,b){
   if(a.reset!==b.reset)return a.reset>b.reset?a:b
   const last=a.updated>b.updated||a.updated===b.updated&&a.idx>b.idx?a:b
-  return {...last,progress:a.progress.map((v,i)=>Math.max(v,b.progress[i]))}
+  const price=a.won===b.won?Math.max(a.price,b.price):(a.won>b.won?a.price:b.price)
+  return {...last,progress:a.progress.map((v,i)=>Math.max(v,b.progress[i])),
+   spent:Math.max(a.spent,b.spent),won:Math.max(a.won,b.won),price}
  }
  let data=blank(),slot,settings={},localOK=true
  const diskError=e=>{localOK=false;console.warn('Локальное сохранение Fitznik',e)}
@@ -43,7 +50,7 @@ function createProgress(app,changed){
   if(saved){
    data=read({updated:0,reset:0,...saved})
    if(slotKey.test(saved.slot))slot=saved.slot
-   settings={speed:Number.isInteger(saved.speed)&&Math.abs(saved.speed)<=3?saved.speed:0,
+   settings={undoEnabled:saved.undoEnabled===true,speed:Number.isInteger(saved.speed)&&Math.abs(saved.speed)<=3?saved.speed:0,
     sound:saved.sound!==false,music:saved.music!==false,vibration:saved.vibration!==false}
   }
  }catch(e){diskError(e)}
@@ -74,16 +81,21 @@ function createProgress(app,changed){
  async function refresh(){
   const keys=(await call('getKeys')).filter(k=>slotKey.test(k))
   const values=keys.length?await call('getItems',keys):{}
-  let remote=blank()
+  let remote=blank(),reserved=false
   for(const key of keys){
-   if(values[key])remote=merge(remote,read(JSON.parse(values[key])))
+   if(!values[key])continue
+   const entry=JSON.parse(values[key])
+   if(key!==slot&&time(entry.reservedUntil)&&entry.reservedUntil>Date.now())reserved=true
+   remote=merge(remote,read(entry))
   }
   // Merge against the latest local state, including moves during the request.
   data=merge(data,remote)
   dirty=JSON.stringify(data)!==JSON.stringify(remote)
   persist()
   changed(data)
+  return reserved
  }
+ let onIdle
  async function sync(fetchCloud=true){
   if(!cloud)return
   if(fetchCloud)pull=true
@@ -109,6 +121,7 @@ function createProgress(app,changed){
    delay=Math.min(60000,delay*2)
   }finally{
    ready=true;busy=false
+   if(onIdle){onIdle();onIdle=null}
    changed(data)
   }
  }
@@ -121,9 +134,10 @@ function createProgress(app,changed){
   dirty=true
   if(!retryTimer)sync(false)
  }
- function record(idx,progress,reset=false,position){
+ function record(idx,progress,reset=false,position,wonLevel=false){
   const updated=Math.max(Date.now(),data.updated+1)
-  data={progress:progress.slice(),idx,updated,reset:reset?updated:data.reset}
+  const wallet=reset?initial:{spent:data.spent,price:wonLevel?1:data.price,won:wonLevel?updated:data.won}
+  data={progress:progress.slice(),idx,updated,reset:reset?updated:data.reset,...wallet}
   if(position)data.position=position
   persist()
   if(!cloud)return
@@ -134,7 +148,44 @@ function createProgress(app,changed){
    dirty=true;sync(false)
   }
  }
+ function balance(){return data.progress.filter(n=>n===2).length-data.spent}
+ function cost(dead){return Math.max(data.price,dead?8:1)}
+ async function purchase(position,dead,quote,stamp){
+  if(busy)await new Promise(resolve=>{onIdle=resolve})
+  busy=true
+  let reserved=false
+  try{
+   if(cloud){
+    // Publish intent on this installation's key. If two devices see each
+    // other, neither charges. A closed client's reservation expires.
+    const reservedUntil=Date.now()+20000
+    reserved=await call('setItem',slot,JSON.stringify({...data,reservedUntil}))
+    if(!reserved||await refresh()||Date.now()>=reservedUntil)
+     return 'Баланс занят. Попробуй ещё раз.'
+   }
+   if(data.updated!==stamp||cost(dead)!==quote)return 'Сохранение изменилось. Открой его из меню.'
+   if(balance()<quote)return 'Недостаточно звёзд'
+   const next={...data,updated:Math.max(data.updated+1,Date.now()),position,
+    spent:data.spent+quote,price:quote*2}
+   if(cloud&&!await call('setItem',slot,JSON.stringify(next)))return 'Telegram не подтвердил отмену'
+   reserved=false
+   const old=data
+   data=next
+   persist()
+   if(!cloud&&!localOK){data=old;return 'Не удалось сохранить отмену'}
+   dirty=false
+   return ''
+  }catch(e){
+   reserved=false;pull=true
+   console.warn('Отмена хода',e)
+   return 'Нет подтверждения Telegram. Проверь синхронизацию.'
+  }finally{
+   busy=false
+   if(reserved)dirty=true
+   if(pull||dirty)sync(pull)
+  }
+ }
  return {get data(){return data},get localOK(){return localOK},get ready(){return ready},
-  get status(){return status},enabled:!!cloud,settings,sync,record,flush,
+  get status(){return status},enabled:!!cloud,settings,sync,record,flush,purchase,balance,cost,
   preferences(v){settings=v;persist()}}
 }

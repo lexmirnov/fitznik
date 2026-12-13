@@ -16,7 +16,7 @@ function capturePosition(g){
 }
 function validPosition(l,s){
  const within=(v,min,max)=>Number.isInteger(v)&&v>=min&&v<=max
- if(s?.v!==1||!within(s.tick,1,Number.MAX_SAFE_INTEGER-1)||!Array.isArray(s.rows)||s.rows.length!==l.u.length||
+ if(s?.v!==1||!within(s.tick,0,Number.MAX_SAFE_INTEGER-1)||!Array.isArray(s.rows)||s.rows.length!==l.u.length||
     !Array.isArray(s.pack)||s.pack.length>3||new Set(s.pack).size!==s.pack.length||
     !s.pack.every(i=>Number.isInteger(i)&&l.u[i]?.k==='CherryBomb'))return false
  return s.rows.every((row,i)=>{

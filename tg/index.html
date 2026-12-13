@@ -8,13 +8,13 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://telegram.org/js/; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'">
 <title>Fitznik · Игра</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=7">
 <script defer src="https://telegram.org/js/telegram-web-app.js?65" id="sdk"></script>
 <script defer src="maps.js"></script>
 <script defer src="board.js?v=2"></script>
-<script defer src="position.js?v=6"></script>
-<script defer src="sync.js?v=6"></script>
-<script defer src="app.js?v=6"></script>
+<script defer src="position.js?v=7"></script>
+<script defer src="sync.js?v=7"></script>
+<script defer src="app.js?v=7"></script>
 </head>
 <body>
 <svg style="position:absolute;width:0;height:0" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -63,7 +63,10 @@
 </section>
 <section id="actions">
 <button id="drop" aria-label="Положить бомбу"><svg><use href="#bomb"/></svg><span id="stock"></span></button>
-<button id="restart" aria-label="Начать сначала"><svg><use href="#retry"/></svg>Заново</button>
+<div id="tools">
+<button id="undo" hidden aria-label="Отменить ход"><svg viewBox="0 0 24 24"><path d="M9 4 2 11l7 7v-4h5q5 0 7 6 1-12-8-12H9Z" fill="currentColor" stroke="none"/></svg><span></span></button>
+<button id="restart"  aria-label="Начать сначала"><svg><use href="#retry"/></svg><span>Заново</span></button>
+</div>
 </section>
 </main>
 <div id="overlay" hidden><section id="sheet" role="dialog" aria-modal="true" aria-labelledby="heading">
