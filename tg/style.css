@@ -125,13 +125,13 @@ h1{font:700 23px/1.1 Georgia,serif;color:#ffda93;text-align:center;margin:10px 4
 #stage.desktop header{grid-area:1/1;display:flex;align-self:center;gap:12px;justify-content:center;padding:0}
 #stage.desktop #view{grid-area:2/1;margin:6px}
 #stage.desktop #border{aspect-ratio:4/3;width:min(100cqw,133.333333cqh)}
-@container (min-width:610px){
+@container (min-width:760px){
  #stage.desktop #shortcuts{display:flex}
 }
 @container (min-aspect-ratio:8/5) and (min-width:650px){
  #stage.desktop[data-mode=play]{grid-template-columns:1fr calc(133.333333cqh - 4px) 1fr;grid-template-rows:100%}
  #stage.desktop #view{grid-area:1/2}
- #stage.desktop header{grid-area:1/3;flex-direction:column;justify-self:center;max-width:100%;gap:24px}
+ #stage.desktop header{grid-area:1/3;flex-direction:column;justify-self:center;max-width:100%;gap:clamp(6px,3cqh,24px)}
  #stage.desktop #shortcuts{display:none}
 }
 @container (min-aspect-ratio:5/3) and (min-height:640px){
@@ -164,7 +164,7 @@ h1{font:700 23px/1.1 Georgia,serif;color:#ffda93;text-align:center;margin:10px 4
 #tools #undo:not([hidden])+#restart span{display:none}
 #tools #undo:not([hidden])+#restart svg{width:22px}
 #body button[aria-pressed]+p{font-size:14px;text-align:center;margin:10px 0}
-@container(max-width:710px){#stage.desktop:has(#undo:not([hidden])) #shortcuts{display:none}}
+@container(max-width:860px){#stage.desktop:has(#undo:not([hidden])) #shortcuts{display:none}}
 #menuBox{display:contents}
 #cleared{display:none}
 @container (min-width:780px) and (min-height:450px){
@@ -197,7 +197,7 @@ h1{font:700 23px/1.1 Georgia,serif;color:#ffda93;text-align:center;margin:10px 4
  .pc-home #menuBox svg{width:1.22em;height:1.22em}
  .pc-home header .icon:hover{color:#ffdc91;background:#ffdd9112}
 }
-[data-mode=play] #soundQuick{display:none}
+[data-mode=play]:not(.desktop) #soundQuick{display:none}
 #soundQuick[aria-pressed=false]{color:#c3a889}
 @container (min-width:780px) and (min-height:450px){
  .pc-home #menuBox{grid-template-columns:1fr clamp(48px,4 * var(--scale),86px) 1fr}

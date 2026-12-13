@@ -8,14 +8,14 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://telegram.org/js/; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'">
 <title>Fitznik · Игра</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css?v=9">
+<link rel="stylesheet" href="style.css?v=10">
 <script defer src="https://telegram.org/js/telegram-web-app.js?65" id="sdk"></script>
 <script defer src="maps.js"></script>
 <script defer src="board.js?v=2"></script>
 <script defer src="position.js?v=7"></script>
 <script defer src="sync.js?v=8"></script>
 <script defer src="navigation.js?v=9"></script>
-<script defer src="app.js?v=9"></script>
+<script defer src="app.js?v=10"></script>
 </head>
 <body>
 <svg style="position:absolute;width:0;height:0" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -42,8 +42,8 @@
 <button id="left" class="icon" aria-label="Настройки"><svg><use href="#gear"/></svg></button>
 <div id="logo" role="img" aria-label="Fitznik"></div>
 <div class="caption"><small id="number"></small><strong id="title"></strong></div>
-<div id="shortcuts"><span id="moveHint">Стрелки · ход</span><span>Пробел · бомба</span><span>R · заново</span><span>F · экран</span></div>
-<button id="soundQuick" class="icon"><svg><use href="#audible"/></svg></button>
+<button id="soundQuick" class="icon" aria-keyshortcuts="M"><svg><use href="#audible"/></svg></button>
+<div id="shortcuts"><span id="moveHint">Стрелки · ход</span><span>Пробел · бомба</span><span>R · заново</span><span>M · звуки</span><span>F · экран</span></div>
 <button id="wide" class="icon" aria-label="Полный экран"><svg><use href="#expand"/></svg></button>
 </header>
 <div id="homeTitle"><small id="homeNumber"></small><strong id="homeName"></strong><div id="cleared"></div></div>

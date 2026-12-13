@@ -467,11 +467,12 @@ function options(){
   const btn=add('',()=>{flip();save();display()})
   function display(){btn.textContent=name+' · '+(get()?'вкл':'выкл');btn.setAttribute('aria-pressed',String(get()))}
   display()
+  return btn
  }
  option('Отмена ходов',()=>undoEnabled,()=>{undoEnabled=!undoEnabled;updateUndo()})
  line('В запасе '+saves.balance()+' ★. Отмена — '+saves.cost(false)+' ★. Каждая звезда за уровень начисляется один раз.')
  if(desktop())option('WASD и пробел',()=>extraKeys,()=>{extraKeys=!extraKeys;keyHints()})
- option('Звуки',()=>sound,toggleSound)
+ option('Звуки',()=>sound,toggleSound).dataset.soundSetting=''
  option('Музыка',()=>music,()=>{music=!music})
  if(tg?.isVersionAtLeast('6.1'))option('Вибрация',()=>vibration,()=>{vibration=!vibration;haptic()})
  const row=document.createElement('div');row.className='speed'
@@ -513,7 +514,7 @@ function dialog(key,value){
    line('На клавиатуре','h2')
    line('Стрелки выбирают пункт меню, Enter подтверждает, Esc возвращает назад.')
    if(desktop())line('В настройках можно включить WASD для движения и пробел вместо Enter в меню. Клавиши работают и при русской раскладке.')
-   line('Стрелки для движения, пробел для бомбы, R для повтора, Esc для паузы, F для полного экрана. В паузе доступны настройки и показ решения.')
+   line('Стрелки для движения, пробел для бомбы, R для повтора, Esc для паузы, M для звуков, F для полного экрана. В паузе доступны настройки и показ решения.')
    add('Понятно',back,true);break
   case 'pause':
    panel(key,autoplay?'Показ решения':'Пауза')
@@ -595,6 +596,13 @@ window.addEventListener('keydown',e=>{
  }
  if(e.repeat){
   if(k==='Enter'||k==='Space')e.preventDefault()
+  return
+ }
+ if(k==='KeyM'){
+  e.preventDefault()
+  unlock()
+  const button=modal==='options'?$('body').querySelector('[data-sound-setting]'):$('soundQuick')
+  button.click()
   return
  }
  const confirm=k==='Enter'||(extraKeys&&k==='Space')
