@@ -197,7 +197,19 @@ h1{font:700 23px/1.1 Georgia,serif;color:#ffda93;text-align:center;margin:10px 4
  .pc-home #menuBox svg{width:1.22em;height:1.22em}
  .pc-home header .icon:hover{color:#ffdc91;background:#ffdd9112}
 }
-[data-mode=play]:not(.desktop) #soundQuick{display:none}
+[data-mode=play]:not(.desktop) :is(#left,#soundQuick){order:-1}
+[data-mode=play]:not(.desktop) .caption{flex:1}
+@container (min-aspect-ratio:6/5) and (min-width:430px){
+ [data-mode=play]:not(.desktop) header{grid-template-columns:repeat(3,1fr);padding-inline:0}
+ [data-mode=play]:not(.desktop) .caption{grid-column:1/-1}
+}
+@container (min-aspect-ratio:6/5) and (min-width:430px) and (max-width:739px){
+ [data-mode=play]:not(.desktop) #actions{grid-row:1/3;margin-top:104px}
+ [data-mode=play]:not(.desktop) header{grid-template-columns:repeat(2,1fr)}
+ [data-mode=play]:not(.desktop) .caption{grid-column:1}
+ [data-mode=play]:not(.desktop) .caption strong{display:none}
+ [data-mode=play]:not(.desktop) .caption small{letter-spacing:.3px;font-size:10px}
+}
 #soundQuick[aria-pressed=false]{color:#c3a889}
 @container (min-width:780px) and (min-height:450px){
  .pc-home #menuBox{grid-template-columns:1fr clamp(48px,4 * var(--scale),86px) 1fr}
