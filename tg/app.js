@@ -17,8 +17,7 @@ function layout(){
  if(loaded)field()
 }
 mouse.addEventListener('change',()=>{clearInput();layout()})
-const stateKey='fitznik.telegram.ru.1.v1'
-let progress=Array(63).fill(0),idx=0,speed=0,sound=true,music=true,vibration=true,storageOK=true
+let progress=Array(63).fill(0),idx=0,speed=0,sound=true,music=true,vibration=true
 let g,now=0,elapsed=0,deathAt=0,finishedAt=0,frameTime=0,autoplay=false,mode='home',modal='',loaded=false,loadId=0
 let tg,active=true,toastTimer,typed='',returnPage=''
 const logError=e=>console.warn(e)
@@ -26,18 +25,33 @@ function toast(text){
  $('note').textContent=text;$('note').hidden=false
  clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('note').hidden=true,2400)
 }
-try{
- const s=JSON.parse(localStorage.getItem(stateKey))
- if(s&&Array.isArray(s.progress)&&s.progress.length===63&&s.progress.every(v=>[0,1,2].includes(v))){
-  progress=s.progress;idx=levels[s.idx]?s.idx:0
-  if(Number.isInteger(s.speed)&&Math.abs(s.speed)<=3)speed=s.speed
-  sound=s.sound!==false;music=s.music!==false;vibration=s.vibration!==false
- }
-}catch(e){storageOK=false;logError(e)}
+const saves=createProgress(window.Telegram?.WebApp,applySync)
+progress=saves.data.progress.slice()
+idx=saves.data.idx
+;({speed=0,sound=true,music=true,vibration=true}=saves.settings)
 function save(){
- try{localStorage.setItem(stateKey,JSON.stringify({idx,progress,speed,sound,music,vibration}))}
- catch(e){storageOK=false;logError(e);toast('Сохранения недоступны на этом устройстве')}
+ saves.preferences({speed,sound,music,vibration})
+ if(!saves.localOK)toast('На устройстве не удалось сохранить настройки')
 }
+function remember(reset=false){
+ saves.record(idx,progress,reset)
+ if(!saves.localOK)toast('Локальное сохранение недоступно')
+}
+function resumeButton(){
+ const {idx,updated,reset}=saves.data
+ $('begin').disabled=!saves.ready
+ $('begin').querySelector('span').textContent=!saves.ready?'Синхронизация…':
+  idx||progress.some(Boolean)||updated>reset?'Продолжить':'Играть'
+}
+function applySync(data){
+ progress=data.progress.slice()
+ resumeButton()
+ if(mode==='home'&&!modal&&idx!==data.idx)prepare(data.idx,false)
+ if(modal==='pick'){
+  for(const el of $('body').querySelectorAll('[data-level]'))mark(el,Number(el.dataset.level)-1)
+ }
+}
+function resumeSync(){if(tg&&active&&!document.hidden)saves.sync()}
 const period=()=>[460,350,270,205,170,135,105][speed+3]
 let bgm,track,ac,mainGain
 const buffers=new Map()
@@ -127,10 +141,11 @@ function telegram(){
   tg.onEvent('fullscreenChanged',()=>{safeArea();fullState()})
   tg.onEvent('fullscreenFailed',()=>{tg.expand();toast('Полный экран недоступен')})
   tg.onEvent('deactivated',()=>{active=false;suspend()})
-  tg.onEvent('activated',()=>{active=true;frameTime=performance.now();safeArea();soundtrack()})
+  tg.onEvent('activated',()=>{active=true;frameTime=performance.now();safeArea();soundtrack();resumeSync()})
   tg.setBottomBarColor('#191511')
  }
  tg.expand();safeArea();syncButtons();fullState();tg.ready()
+ resumeSync()
 }
 function counter(){
  const k=g.keys+'/'+g.nk,j=g.gems+'/'+g.ng,b=''+g.pack.length
@@ -161,12 +176,12 @@ function prepare(i,playing,auto=false){
  $('homeNumber').textContent=num;$('homeName').textContent=title
  $('number').textContent=auto?'Решение · '+num:num
  $('title').textContent=title
- $('begin').querySelector('span').textContent=progress.some(Boolean)?'Продолжить':'Играть'
+ resumeButton()
  $('loading').textContent='Загрузка…';$('loading').hidden=false
  $('restart').disabled=auto
  dismiss()
  counter()
- if(playing&&!auto)save()
+ if(playing&&!auto)remember()
  const need=[...core,g.l.Background.toLowerCase()]
  if(playing)need.push('sidepanel.jpg')
  const types=new Set(g.units.map(u=>u.k))
@@ -202,7 +217,7 @@ function tick(){
   finishedAt=now;elapsed=period();clearInput()
   if(!autoplay){
    progress[idx]=Math.max(progress[idx],g.gems===g.ng?2:1)
-   save()
+   remember()
    if(vibration&&tg?.isVersionAtLeast('6.1'))tg.HapticFeedback.notificationOccurred('success')
   }
  }else if(g.info){
@@ -307,7 +322,13 @@ function picture(name,alt){
 }
 function openLevel(i){fx('MenuSelect');prepare(i,true)}
 function retry(){prepare(idx,true)}
-function home(){prepare(idx,false)}
+function home(){prepare(saves.data.idx,false);resumeSync()}
+function mark(el,i){
+ const n=i>=54?'Бонус '+(i-53):'Уровень '+(i+1)
+ el.dataset.result=progress[i]
+ el.setAttribute('aria-label',n+' · '+levels[i].Title+['',', пройден',', все самоцветы'][progress[i]])
+ el.classList.toggle('current',i===(mode==='play'?idx:saves.data.idx))
+}
 function selectLevel(){
  panel('pick','Уровни')
  for(const [a,b] of [[0,54],[54,63]]){
@@ -315,9 +336,7 @@ function selectLevel(){
   const grid=document.createElement('div');grid.className='grid';$('body').append(grid)
   for(let i=a;i<b;i++){
    let el=document.createElement('button')
-   el.textContent=i-a+1;el.dataset.result=progress[i];el.dataset.level=i+1
-   el.setAttribute('aria-label',(i>=54?'Бонус ':'Уровень ')+(i-a+1)+' · '+levels[i].Title+['',', пройден',', все самоцветы'][progress[i]])
-   if(i===idx)el.className='current'
+   el.textContent=i-a+1;el.dataset.level=i+1;mark(el,i)
    el.onclick=()=>openLevel(i);grid.append(el)
   }
  }
@@ -326,6 +345,8 @@ function selectLevel(){
 }
 function options(){
  panel('options','Настройки')
+ if(saves.enabled)add(saves.status,()=>saves.sync()).id='cloudStatus'
+ else if(tg)line('Прогресс сохраняется только на этом устройстве.')
  function option(name,get,flip){
   const btn=add('',()=>{flip();save();display()})
   function display(){btn.textContent=name+' · '+(get()?'вкл':'выкл');btn.setAttribute('aria-pressed',String(get()))}
@@ -384,9 +405,9 @@ function dialog(key,value){
    panel(key,'Начать сначала?');line(g.l.Title)
    add('Заново',retry,true);add('Продолжить',dismiss);break
   case 'clear':
-   panel(key,'Стереть прогресс?');line('Все отметки о пройденных уровнях в этой версии на устройстве исчезнут.')
+   panel(key,'Стереть прогресс?');line(saves.enabled?'Прогресс этого аккаунта будет стёрт на всех устройствах после синхронизации с Telegram. Настройки сохранятся.':'Все отметки о пройденных уровнях в этой версии на устройстве исчезнут.')
    add('Отмена',back,true)
-   add('Стереть',()=>{progress.fill(0);idx=0;save();home()});break
+   add('Стереть',()=>{progress.fill(0);idx=0;remember(true);home()});break
   case 'dead':{
    panel(key,'Фитц погиб')
    const messages={Snake:['Змея заметила тебя.','Берегись огня змеи!','Спрячься за камнем.'],Spider:['Паук тебя догнал.','Не подходи к пауку!','Попробуй запереть паука.'],CherryBomb:['Слишком близко к взрыву!','Фитиль оказался коротким.','Стой подальше от бомбы!']}
@@ -419,7 +440,8 @@ function back(){
   else dialog('pause')
   return
  }
- dismiss()
+ if(mode==='home'&&idx!==saves.data.idx)prepare(saves.data.idx,false)
+ else dismiss()
 }
 $('left').onclick=()=>{if(mode==='home')options();else back()}
 $('panelMenu').onclick=back
@@ -443,7 +465,7 @@ window.addEventListener('keydown',e=>{
   }
   return
  }
- if(k==='Enter'&&mode==='home'&&document.activeElement===document.body){e.preventDefault();unlock();openLevel(idx);return}
+ if(k==='Enter'&&saves.ready&&mode==='home'&&document.activeElement===document.body){e.preventDefault();unlock();openLevel(idx);return}
  if(k==='KeyF'){fullscreen();return}
  if(mode!=='play')return
  unlock()
@@ -464,10 +486,11 @@ window.addEventListener('blur',clearInput)
 window.addEventListener('resize',()=>{clearInput();if(tg)safeArea()})
 document.addEventListener('visibilitychange',()=>{
  if(document.hidden)suspend()
- else{frameTime=performance.now();soundtrack()}
+ else{frameTime=performance.now();soundtrack();resumeSync()}
 })
-$('sdk').addEventListener('load',telegram)
+window.addEventListener('online',resumeSync)
+window.addEventListener('pageshow',e=>{if(e.persisted)resumeSync()})
 prepare(idx,false)
 requestAnimationFrame(animate)
 telegram()
-if(!storageOK)toast('Сохранения недоступны на этом устройстве')
+if(!saves.localOK)toast('Сохранения недоступны на этом устройстве')
