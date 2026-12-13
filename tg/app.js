@@ -1,0 +1,455 @@
+'use strict'
+const $=id=>document.getElementById(id)
+const canvas=$('screen'),ctx=canvas.getContext('2d',{alpha:false}),pics={}
+ctx.imageSmoothingEnabled=false
+ctx.translate(-128,0)
+const stateKey='fitznik.telegram.ru.1.v1'
+let progress=Array(63).fill(0),idx=0,speed=0,sound=true,music=true,vibration=true,storageOK=true
+let g,now=0,elapsed=0,deathAt=0,finishedAt=0,frameTime=0,autoplay=false,mode='home',modal='',loaded=false,loadId=0
+let tg,active=true,toastTimer,typed='',returnPage=''
+const logError=e=>console.warn(e)
+function toast(text){
+ $('note').textContent=text;$('note').hidden=false
+ clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('note').hidden=true,2400)
+}
+try{
+ const s=JSON.parse(localStorage.getItem(stateKey))
+ if(s&&Array.isArray(s.progress)&&s.progress.length===63&&s.progress.every(v=>[0,1,2].includes(v))){
+  progress=s.progress;idx=levels[s.idx]?s.idx:0
+  if(Number.isInteger(s.speed)&&Math.abs(s.speed)<=3)speed=s.speed
+  sound=s.sound!==false;music=s.music!==false;vibration=s.vibration!==false
+ }
+}catch(e){storageOK=false;logError(e)}
+function save(){
+ try{localStorage.setItem(stateKey,JSON.stringify({idx,progress,speed,sound,music,vibration}))}
+ catch(e){storageOK=false;logError(e);toast('Сохранения недоступны на этом устройстве')}
+}
+const period=()=>[460,350,270,205,170,135,105][speed+3]
+let bgm,track,ac,mainGain
+const buffers=new Map()
+function unlock(){
+ if(!ac&&window.AudioContext){
+  ac=new AudioContext();mainGain=ac.createGain();mainGain.gain.value=.62;mainGain.connect(ac.destination)
+ }
+ if(ac?.state==='suspended'&&!document.hidden)ac.resume().catch(logError)
+}
+function fx(name){
+ if(!ac||!sound||!active||document.hidden)return
+ const k=name.toLowerCase(),ext=['collectgem','openingdoor','menuselect'].includes(k)?'.wav':'.mp3'
+ if(!buffers.has(k)){
+  buffers.set(k,fetch('art/'+k+ext).then(r=>{if(!r.ok)throw Error(k+' '+r.status);return r.arrayBuffer()}).then(b=>ac.decodeAudioData(b)))
+ }
+ buffers.get(k).then(buffer=>{
+  if(!sound||document.hidden||!active)return
+  const src=ac.createBufferSource();src.buffer=buffer;src.connect(mainGain);src.start()
+ }).catch(e=>{buffers.delete(k);logError(e)})
+}
+function soundtrack(){
+ if(!music||mode!=='play'||!active||document.hidden||modal){bgm?.pause();return}
+ const file=(g.l.Music||'Dawning2.xm').toLowerCase().replace('.xm','.mp3')
+ if(file!==track){
+  if(bgm){bgm.pause();bgm.removeAttribute('src');bgm.load()}
+  track=file;bgm=new Audio('art/'+file);bgm.volume=.28;bgm.loop=true
+ }
+ if(bgm.paused)bgm.play().catch(e=>{if(e.name!=='AbortError')logError(e)})
+}
+function haptic(){
+ if(vibration&&tg?.isVersionAtLeast('6.1'))tg.HapticFeedback.impactOccurred('light')
+}
+function headerIcon(id,icon,label){
+ $(id).querySelector('use').setAttribute('href','#'+icon)
+ $(id).setAttribute('aria-label',label);$(id).title=label
+}
+function fullState(){
+ let on=tg?.isFullscreen||document.fullscreenElement
+ headerIcon('wide',on?'shrink':'expand',on?'В окно':'Полный экран')
+}
+async function fullscreen(){
+ if(tg?.isVersionAtLeast('8.0')){
+  if(tg.isFullscreen)tg.exitFullscreen();else tg.requestFullscreen()
+ }else if(document.fullscreenElement)await document.exitFullscreen()
+ else if(document.fullscreenEnabled){
+  try{await document.documentElement.requestFullscreen()}catch(e){logError(e);toast('Полный экран недоступен')}
+ }else if(tg){tg.expand();toast('Окно развёрнуто на всю высоту')}
+ else toast('Полный экран недоступен в этом браузере')
+}
+function safeArea(){
+ const safe=tg.safeAreaInset,content=tg.contentSafeAreaInset
+ for(const side of ['top','right','bottom','left']){
+  $('safe').style.setProperty('--'+side,((safe?.[side]||0)+(content?.[side]||0))+'px')
+ }
+ const h=tg.viewportStableHeight
+ document.body.style.height=h>0?Math.min(h,innerHeight)+'px':''
+}
+function syncButtons(){
+ if(!tg)return
+ if(tg.isVersionAtLeast('6.1')){
+  if(mode==='play'||modal)tg.BackButton.show();else tg.BackButton.hide()
+ }
+ if(tg.isVersionAtLeast('7.7')){
+  if(mode==='play'&&!modal)tg.disableVerticalSwipes();else tg.enableVerticalSwipes()
+ }
+}
+function suspend(){
+ clearInput()
+ if(mode==='play'&&loaded&&!modal&&!g.dead&&!g.done)dialog('pause')
+ soundtrack()
+ if(ac?.state==='running')ac.suspend().catch(logError)
+}
+function telegram(){
+ const app=window.Telegram?.WebApp
+ if(tg||!app||app.platform==='unknown')return
+ tg=app
+ tg.onEvent('viewportChanged',safeArea)
+ if(tg.isVersionAtLeast('6.1')){
+  tg.BackButton.onClick(back)
+  tg.setBackgroundColor('#191511')
+  if(tg.isVersionAtLeast('6.9'))tg.setHeaderColor('#191511')
+ }
+ if(tg.isVersionAtLeast('8.0')){
+  tg.onEvent('safeAreaChanged',safeArea)
+  tg.onEvent('contentSafeAreaChanged',safeArea)
+  tg.onEvent('fullscreenChanged',()=>{safeArea();fullState()})
+  tg.onEvent('fullscreenFailed',()=>{tg.expand();toast('Полный экран недоступен')})
+  tg.onEvent('deactivated',()=>{active=false;suspend()})
+  tg.onEvent('activated',()=>{active=true;frameTime=performance.now();safeArea();soundtrack()})
+  tg.setBottomBarColor('#191511')
+ }
+ tg.expand();safeArea();syncButtons();fullState();tg.ready()
+}
+function counter(){
+ const k=g.keys+'/'+g.nk,j=g.gems+'/'+g.ng,b=''+g.pack.length
+ if($('keys').textContent!==k)$('keys').textContent=k
+ if($('gems').textContent!==j)$('gems').textContent=j
+ if($('stock').textContent!==b)$('stock').textContent=b
+ $('drop').disabled=!g.pack.length||autoplay
+}
+const decoded=new Map()
+function imageReady(name){
+ if(!decoded.has(name)){
+  const img=new Image()
+  img.src='art/'+name
+  decoded.set(name,img.decode().then(()=>{pics[name]=img}).catch(e=>{decoded.delete(name);throw e}))
+ }
+ return decoded.get(name)
+}
+const core=['basegfx.png','basictiles.png','basicoverlay.png','spinningthings.png','exits.png','wulfstanding.png','wulfwalking.png','wulfdying.png','explosion1.jpg']
+function prepare(i,playing,auto=false){
+ clearInput()
+ const ticket=++loadId
+ loaded=false;idx=i;mode=playing?'play':'home';autoplay=auto;elapsed=0;typed=''
+ g=game(levels[idx]);pics.river=null
+ const title=g.l.Title,num=(idx>=54?'Бонус '+(idx-53):'Уровень '+(idx+1))
+ $('stage').dataset.mode=mode
+ headerIcon('left',playing?'pause':'gear',playing?'Пауза':'Настройки')
+ $('homeNumber').textContent=num;$('homeName').textContent=title
+ $('number').textContent=auto?'Решение · '+num:num
+ $('title').textContent=title
+ $('begin').querySelector('span').textContent=progress.some(Boolean)?'Продолжить':'Играть'
+ $('loading').textContent='Загрузка…';$('loading').hidden=false
+ $('restart').disabled=auto
+ dismiss()
+ counter()
+ if(playing&&!auto)save()
+ const need=[...core,g.l.Background.toLowerCase()]
+ const types=new Set(g.units.map(u=>u.k))
+ if(types.has('Water'))need.push('waterbw.jpg','watertemplates.jpg')
+ if(types.has('Spider'))need.push('spider.png')
+ if(types.has('Snake'))need.push('snake1.png')
+ Promise.all(need.map(imageReady)).then(()=>{
+  if(ticket!==loadId)return
+  makeWater();frameTime=performance.now();now=frameTime
+  loaded=true;$('loading').hidden=true
+  if(playing&&(document.hidden||!active))suspend()
+ }).catch(e=>{
+  logError(e)
+  if(ticket!==loadId)return
+  $('loading').textContent='Не удалось загрузить поле'
+  panel('load','Загрузка прервана')
+  add('Повторить',()=>prepare(idx,playing,auto),true)
+  add('К уровням',()=>dialog('pick'))
+ })
+}
+const seen=new Set()
+function tick(){
+ const cmd=autoplay?g.l.s[g.tick]:(moves[queue.shift()||held.at(-1)]||0)+Number(bomb)
+ bomb=false
+ if(cmd===undefined){dialog('pause');toast('Запись завершена');return}
+ step(g,cmd);counter()
+ for(const name of g.events)fx(name)
+ if(g.events.includes('DropBomb'))fx('CherryBombFuse')
+ if(g.dead){
+  deathAt=now;elapsed=period();clearInput()
+  fx(({Snake:'SnakeFire',Spider:'SpiderAttack',CherryBomb:'PlayerDying'})[g.dead.k])
+ }else if(g.done){
+  finishedAt=now;elapsed=period();clearInput()
+  if(!autoplay){
+   progress[idx]=Math.max(progress[idx],g.gems===g.ng?2:1)
+   save()
+   if(vibration&&tg?.isVersionAtLeast('6.1'))tg.HapticFeedback.notificationOccurred('success')
+  }
+ }else if(g.info){
+  const u=g.info;g.info=null
+  if(!autoplay&&(u.PopupOnce!=='True'||!seen.has(u.ImageName))){seen.add(u.ImageName);dialog('info',u.ImageName)}
+ }
+}
+let lastRender=-100
+function animate(t){
+ const dt=Math.max(0,t-frameTime);frameTime=t;now=t
+ if(loaded&&!modal&&active&&!document.hidden){
+  if(mode==='play'){
+   if(!g.dead&&!g.done){
+    elapsed+=dt
+    while(elapsed>=period()&&!modal&&!g.dead&&!g.done){elapsed-=period();tick()}
+   }else if(g.dead&&now-deathAt>970)dialog('dead')
+   else if(g.done&&now-finishedAt>580)dialog('done')
+  }
+  if(mode==='play'||t-lastRender>70){
+   if(mode==='home')elapsed=period()
+   ctx.fillStyle='#100c08';ctx.fillRect(128,0,512,480)
+   field();lastRender=t
+  }
+ }
+ requestAnimationFrame(animate)
+}
+const moves={ArrowUp:4,ArrowDown:6,ArrowLeft:8,ArrowRight:10}
+let held=[],queue=[],bomb=false,padFinger=null,padKey=null
+function clearInput(){
+ held=[];queue=[];bomb=false;padFinger=null;padKey=null
+ document.querySelectorAll('.down').forEach(e=>e.classList.remove('down'))
+}
+function available(){return mode==='play'&&loaded&&!modal&&!autoplay&&!g.dead&&!g.done&&active}
+function press(k){
+ if(!available()||held.includes(k))return
+ held.push(k)
+ if(queue.length<3)queue.push(k)
+ document.querySelector('[data-dir="'+k+'"]').classList.add('down')
+}
+function release(k){
+ held=held.filter(m=>m!==k)
+ document.querySelector('[data-dir="'+k+'"]').classList.remove('down')
+}
+function steer(e){
+ if(e.pointerId!==padFinger)return
+ const r=$('pad').getBoundingClientRect()
+ const a=(e.clientX-r.left)/r.width-.5,b=(e.clientY-r.top)/r.height-.5
+ const d=Math.max(Math.abs(a),Math.abs(b))
+ const k=d>.56||d<.14?null:Math.abs(a)>Math.abs(b)?a<0?'ArrowLeft':'ArrowRight':b<0?'ArrowUp':'ArrowDown'
+ if(k===padKey)return
+ if(padKey)release(padKey)
+ padKey=k
+ if(k){press(k);haptic()}
+}
+$('pad').onpointerdown=e=>{
+ if(!available()||padFinger!==null)return
+ e.preventDefault();padFinger=e.pointerId;$('pad').setPointerCapture(e.pointerId);steer(e)
+}
+$('pad').onpointermove=steer
+$('pad').onpointerup=$('pad').onpointercancel=$('pad').onlostpointercapture=e=>{
+ if(e.pointerId!==padFinger)return
+ if(padKey)release(padKey)
+ padFinger=padKey=null
+}
+function drop(){
+ if(available()&&g.pack.length){bomb=true;haptic()}
+}
+$('drop').onpointerdown=e=>{e.preventDefault();$('drop').setPointerCapture(e.pointerId);$('drop').classList.add('down');drop()}
+$('drop').onpointerup=$('drop').onpointercancel=$('drop').onlostpointercapture=()=>$('drop').classList.remove('down')
+$('drop').onclick=e=>{if(e.detail===0)drop()}
+for(const el of document.querySelectorAll('[data-dir]'))el.onclick=e=>{if(e.detail===0){press(el.dataset.dir);release(el.dataset.dir)}}
+const tips={
+ 'Popup_RestartReminder.jpg':['Лёгкий старт','Собери ключи и доберись до двери. Если застрянешь, нажми «Заново».'],
+ 'Popup_SpiderTrapped.jpg':['Вот это да!','Паук попал в ловушку и взорвался. От соседних камней тоже ничего не осталось.'],
+ 'Popup_StuckYet.jpg':['Застрял?','В меню паузы можно посмотреть решение. Попробуй сначала найти путь сам!'],
+ 'Popup_Bomb.jpg':['Вот и бомба!','Кнопка справа поджигает фитиль и оставляет бомбу под ногами. Сразу отойди в сторону!'],
+ 'Popup_BombSpiral.jpg':['Куда идём?','Если с умом расставить бомбы, отсюда можно выбраться за несколько секунд.'],
+ 'Popup_ExitBlocked.jpg':['Выход завален','Путь к двери преграждают камни. Похоже, без взрыва здесь не обойтись.'],
+ 'Popup_SaveYourBombs.jpg':['Береги бомбы','Тщательно обдумай первый ход. От него зависит, хватит ли тебе бомб.']
+}
+function panel(key,title){
+ clearInput();modal=key;$('overlay').hidden=false;$('stage').inert=true
+ $('heading').textContent=title;$('body').replaceChildren();$('body').scrollTop=0
+ $('close').hidden=key==='load'
+ syncButtons();soundtrack()
+}
+function dismiss(){
+ clearInput();modal='';$('overlay').hidden=true;$('stage').inert=false
+ frameTime=performance.now();syncButtons();soundtrack()
+}
+function add(label,fn,primary=false){
+ let el=document.createElement('button');el.textContent=label
+ if(primary)el.className='gold'
+ el.onclick=fn;$('body').append(el)
+ return el
+}
+function line(text,type='p'){
+ const p=document.createElement(type);p.textContent=text;$('body').append(p)
+}
+function picture(name,alt){
+ const im=new Image();im.src='art/'+name;im.alt=alt;$('body').append(im)
+}
+function openLevel(i){fx('MenuSelect');prepare(i,true)}
+function retry(){prepare(idx,true)}
+function home(){prepare(idx,false)}
+function selectLevel(){
+ panel('pick','Уровни')
+ for(const [a,b] of [[0,54],[54,63]]){
+  if(a===54)line('Бонусные уровни','h2')
+  const grid=document.createElement('div');grid.className='grid';$('body').append(grid)
+  for(let i=a;i<b;i++){
+   let el=document.createElement('button')
+   el.textContent=i-a+1;el.dataset.result=progress[i];el.dataset.level=i+1
+   el.setAttribute('aria-label',(i>=54?'Бонус ':'Уровень ')+(i-a+1)+' · '+levels[i].Title+['',', пройден',', все самоцветы'][progress[i]])
+   if(i===idx)el.className='current'
+   el.onclick=()=>openLevel(i);grid.append(el)
+  }
+ }
+ line('✓ Пройдено     ★ Все самоцветы','h2')
+ $('body').querySelector('.current').scrollIntoView({block:'nearest'})
+}
+function options(){
+ panel('options','Настройки')
+ function option(name,get,flip){
+  const btn=add('',()=>{flip();save();display()})
+  function display(){btn.textContent=name+' · '+(get()?'вкл':'выкл');btn.setAttribute('aria-pressed',String(get()))}
+  display()
+ }
+ option('Звуки',()=>sound,()=>{sound=!sound;if(mainGain)mainGain.gain.value=sound?.62:0;if(sound)fx('MenuSelect')})
+ option('Музыка',()=>music,()=>{music=!music})
+ if(tg?.isVersionAtLeast('6.1'))option('Вибрация',()=>vibration,()=>{vibration=!vibration;haptic()})
+ const row=document.createElement('div');row.className='speed'
+ const less=document.createElement('button'),more=document.createElement('button'),label=document.createElement('b')
+ less.textContent='−';more.textContent='+'
+ less.setAttribute('aria-label','Медленнее');more.setAttribute('aria-label','Быстрее')
+ const adjust=n=>{
+  speed+=n;less.disabled=speed===-3;more.disabled=speed===3
+  label.textContent='Скорость '+(speed>0?'+':'')+speed
+  if(n)save()
+ }
+ less.onclick=()=>adjust(-1);more.onclick=()=>adjust(1);adjust(0)
+ row.append(less,label,more);$('body').append(row)
+ add('Правила',()=>{returnPage='options';dialog('rules')})
+ add('Авторы',()=>dialog('credits'))
+ if(mode==='home')add('Стереть прогресс',()=>dialog('clear'))
+}
+function dialog(key,value){
+ switch(key){
+  case 'pick':selectLevel();break
+  case 'options':options();break
+  case 'credits':panel(key,'Авторы');picture('credits.jpg','Screaming Duck Software и Dexterity Software. Нил Грэм и команда Fitznik.');break
+  case 'rules':
+   panel(key,'Как играть')
+   line('Помоги Фитцу собрать все ключи и дойти до выхода. Если заберёшь и все самоцветы, получишь звезду.')
+   line('Движение','h2')
+   line('Нажми стрелку для одного шага. Удерживай её для движения и веди палец по крестовине, чтобы повернуть.')
+   line('Камни и вода','h2')
+   line('Толкай камни по одному. Камень в воде становится опорой. Через завал можно пройти, но сначала расчисти его, если хочешь протолкнуть камень.')
+   line('Змеи и пауки','h2')
+   line('Змея видит вправо и влево. Прячься за преградами. Пауки бегают вдоль стен. Запертый паук взрывается и разрушает соседние камни.')
+   line('Бомбы','h2')
+   line('Можно нести до трёх бомб. Нажми круглую кнопку справа и отойди минимум на две клетки. Цифра на кнопке показывает запас.')
+   line('На клавиатуре','h2')
+   line('Стрелки для движения, пробел для бомбы, R для повтора, Esc для паузы. В паузе доступны настройки и показ решения.')
+   add('Понятно',back,true);break
+  case 'pause':
+   panel(key,autoplay?'Показ решения':'Пауза')
+   line($('homeNumber').textContent+' · '+g.l.Title)
+   add('Продолжить',dismiss,true)
+   add(autoplay?'Играть самому':'Начать сначала',retry)
+   if(!autoplay)add('Показать решение',()=>dialog('demo'))
+   add('К уровням',selectLevel)
+   add('Настройки',options)
+   add('В меню',home);break
+  case 'demo':
+   panel(key,'Показать решение?');line('Текущая попытка завершится. Показ решения не засчитывается как победа.')
+   add('Смотреть',()=>prepare(idx,true,true),true);add('Отмена',back);break
+  case 'restart':
+   panel(key,'Начать сначала?');line(g.l.Title)
+   add('Заново',retry,true);add('Продолжить',dismiss);break
+  case 'clear':
+   panel(key,'Стереть прогресс?');line('Все отметки о пройденных уровнях в этой версии на устройстве исчезнут.')
+   add('Отмена',back,true)
+   add('Стереть',()=>{progress.fill(0);idx=0;save();home()});break
+  case 'dead':{
+   panel(key,'Фитц погиб')
+   const messages={Snake:['Змея заметила тебя.','Берегись огня змеи!','Спрячься за камнем.'],Spider:['Паук тебя догнал.','Не подходи к пауку!','Попробуй запереть паука.'],CherryBomb:['Слишком близко к взрыву!','Фитиль оказался коротким.','Стой подальше от бомбы!']}
+   const items=messages[g.dead.k]
+   line(items[Math.floor(Math.random()*items.length)])
+   add('Заново',retry,true);add('К уровням',selectLevel);add('В меню',home);break
+  }
+  case 'done':
+   panel(key,autoplay?'Решение показано':progress.every(Boolean)?'Игра пройдена!':g.gems===g.ng?'Отлично!':'Уровень пройден')
+   line(g.gems===g.ng?'Все самоцветы собраны!':'Собрано самоцветов — '+g.gems+' из '+g.ng+'. Можно попробовать ещё раз.')
+   if(autoplay)add('Играть самому',retry,true)
+   else{
+    if(idx<62)add('Следующий уровень',()=>openLevel(idx+1),true)
+    add('Ещё раз',retry,idx===62)
+   }
+   add('К уровням',selectLevel);add('В меню',home);break
+  case 'info':
+   if(value==='justin4m.jpg'){panel(key,'Карта лабиринта');picture('justin4m.jpg','Путь к выходу')}
+   else{let [title,desc]=tips[value];panel(key,title);line(desc)}
+   add('Продолжить',dismiss,true);break
+ }
+}
+function back(){
+ if(!modal){if(mode==='play'&&!g.dead&&!g.done)dialog('pause');return}
+ if(modal==='load'){home();return}
+ if(modal==='credits'||modal==='clear'||modal==='rules'&&returnPage==='options'){options();return}
+ if(modal==='done'||modal==='dead'){home();return}
+ if(mode==='play'&&['options','pick','demo'].includes(modal)){
+  if(g.dead||g.done)dialog(g.dead?'dead':'done')
+  else dialog('pause')
+  return
+ }
+ dismiss()
+}
+$('left').onclick=()=>{if(mode==='home')options();else back()}
+$('wide').onclick=fullscreen
+$('begin').onclick=()=>openLevel(idx)
+$('levels').onclick=selectLevel
+$('rules').onclick=()=>{returnPage='';dialog('rules')}
+$('restart').onclick=()=>{if(available())dialog('restart')}
+$('close').onclick=back
+document.addEventListener('pointerdown',unlock)
+document.addEventListener('fullscreenchange',fullState)
+window.addEventListener('keydown',e=>{
+ if(e.ctrlKey||e.altKey||e.metaKey||e.repeat)return
+ const k=e.code
+ if(k==='Escape'){e.preventDefault();back();return}
+ if(k==='KeyR'&&mode==='play'&&(!modal||modal==='dead')){retry();return}
+ if(modal){
+  if(k==='Space'&&modal==='dead'){e.preventDefault();retry()}
+  else if(k==='Enter'&&(document.activeElement===document.body||!document.activeElement.isConnected)){
+   e.preventDefault();$('body').querySelector('button.gold')?.click()
+  }
+  return
+ }
+ if(k==='Enter'&&mode==='home'&&document.activeElement===document.body){e.preventDefault();unlock();openLevel(idx);return}
+ if(k==='KeyF'){fullscreen();return}
+ if(mode!=='play')return
+ unlock()
+ if(k.startsWith('Key')){
+  typed=(typed+k.slice(3)).slice(-7)
+  if(typed==='SOLVEIT'){prepare(idx,true,true);return}
+ }
+ if(moves[k]){e.preventDefault();press(k)}
+ if(k==='Space'){e.preventDefault();drop()}
+ if(k==='KeyP'){e.preventDefault();back()}
+ if(['NumpadAdd','Equal','NumpadSubtract','Minus'].includes(k)){
+  speed=Math.min(3,Math.max(-3,speed+(['Equal','NumpadAdd'].includes(k)?1:-1)))
+  save();toast('Скорость '+speed)
+ }
+})
+window.addEventListener('keyup',e=>{if(moves[e.code])release(e.code)})
+window.addEventListener('blur',clearInput)
+window.addEventListener('resize',()=>{clearInput();if(tg)safeArea()})
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden)suspend()
+ else{frameTime=performance.now();soundtrack()}
+})
+$('sdk').addEventListener('load',telegram)
+prepare(idx,false)
+requestAnimationFrame(animate)
+telegram()
+if(!storageOK)toast('Сохранения недоступны на этом устройстве')

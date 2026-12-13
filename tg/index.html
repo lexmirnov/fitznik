@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#191511">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://telegram.org/js/; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'">
+<title>Fitznik · Игра</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<script async src="https://telegram.org/js/telegram-web-app.js?65" id="sdk"></script>
+<script defer src="maps.js"></script>
+<script defer src="board.js"></script>
+<script defer src="app.js"></script>
+</head>
+<body>
+<svg style="position:absolute;width:0;height:0" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<symbol id="play" viewBox="0 0 24 24"><path d="M6 4Q6 2 8 3L21 11Q22 12 21 13L8 21Q6 22 6 20Z" fill="currentColor" stroke="none"/></symbol>
+<symbol id="grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></symbol>
+<symbol id="book" viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v15q5-2 10 1 5-3 10-1V5q-5-2-10 1v15"/></symbol>
+<symbol id="gear" viewBox="0 0 24 24"><path d="M4 7h3l1-1 1-3h6l1 3 1 1h3l2 5-2 2-1 1 1 3-5 3-3-2-3 2-5-3 1-3-1-1-2-2Z"/><circle cx="12" cy="12" r="3.3"/></symbol>
+<symbol id="expand" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/></symbol>
+<symbol id="shrink" viewBox="0 0 24 24"><path d="M9 4v5H4m16 0h-5V4M9 20v-5H4m16 0h-5v5"/></symbol>
+<symbol id="pause" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="4"/></symbol>
+<symbol id="arrow" viewBox="0 0 24 24"><path d="M12 5 3 16h18Z" stroke-linejoin="round" fill="currentColor"/></symbol>
+<symbol id="retry" viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/></symbol>
+<symbol id="back" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></symbol>
+<symbol id="bomb" viewBox="0 0 24 24"><circle cx="10" cy="14" r="7"/><path d="M13 8l2-3 2 2-2 3M17 6q1-5 5-2M6 13l2-2"/></symbol>
+</defs>
+</svg>
+<div id="safe">
+<main id="stage" data-mode="home">
+<header>
+<button id="left" class="icon" aria-label="Настройки"><svg><use href="#gear"/></svg></button>
+<div id="logo" role="img" aria-label="Fitznik"></div>
+<div class="caption"><small id="number"></small><strong id="title"></strong></div>
+<button id="wide" class="icon" aria-label="Полный экран"><svg><use href="#expand"/></svg></button>
+</header>
+<section id="view">
+<div id="border"><canvas id="screen" width="512" height="480" aria-label="Игровое поле 16 на 15 клеток"></canvas><div id="loading" role="status">Загрузка…</div></div>
+</section>
+<div id="homeTitle"><small id="homeNumber"></small><strong id="homeName"></strong></div>
+<div id="start">
+<button id="begin" class="gold"><svg><use href="#play"/></svg><span>Играть</span></button>
+<button id="levels"><svg><use href="#grid"/></svg>Уровни</button>
+<button id="rules"><svg><use href="#book"/></svg>Правила</button>
+</div>
+<section id="stats">
+<div aria-label="Ключи"><i class="key"></i><b id="keys"></b></div>
+<div aria-label="Самоцветы"><i class="gem"></i><b id="gems"></b></div>
+</section>
+<section id="pad" aria-label="Движение">
+<button data-dir="ArrowUp" aria-label="Вверх"><svg><use href="#arrow"/></svg></button>
+<button data-dir="ArrowLeft" aria-label="Влево"><svg><use href="#arrow"/></svg></button>
+<span class="pivot"></span>
+<button data-dir="ArrowRight" aria-label="Вправо"><svg><use href="#arrow"/></svg></button>
+<button data-dir="ArrowDown" aria-label="Вниз"><svg><use href="#arrow"/></svg></button>
+</section>
+<section id="actions">
+<button id="drop" aria-label="Положить бомбу"><svg><use href="#bomb"/></svg><span id="stock"></span></button>
+<button id="restart" aria-label="Начать сначала"><svg><use href="#retry"/></svg>Заново</button>
+</section>
+</main>
+<div id="overlay" hidden><section id="sheet" role="dialog" aria-modal="true" aria-labelledby="heading">
+<div id="top"><button id="close" class="icon" aria-label="Назад"><svg><use href="#back"/></svg></button><h1 id="heading"></h1></div>
+<div id="body"></div>
+</section></div>
+<div id="note" role="status" hidden></div>
+</div>
+</body></html>
