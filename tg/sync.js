@@ -15,7 +15,12 @@ function createProgress(app,changed){
   if(!Array.isArray(v?.progress)||v.progress.length!==63||!v.progress.every(n=>n===0||n===1||n===2)||
      !Number.isInteger(v.idx)||v.idx<0||v.idx>=63||!time(v.updated)||!time(v.reset)||v.updated<v.reset)
    throw Error('Некорректная запись Fitznik')
-  return {progress:v.progress,idx:v.idx,updated:v.updated,reset:v.reset}
+  const value={progress:v.progress,idx:v.idx,updated:v.updated,reset:v.reset}
+  if(v.position){
+   if(validPosition(levels[v.idx],v.position))value.position=v.position
+   else console.warn('Позиция не читается. Уровень начнётся сначала.')
+  }
+  return value
  }
  function merge(a,b){
   if(a.reset!==b.reset)return a.reset>b.reset?a:b
@@ -83,7 +88,7 @@ function createProgress(app,changed){
   if(!cloud)return
   if(fetchCloud)pull=true
   if(busy)return
-  clearTimeout(retryTimer)
+  clearTimeout(retryTimer);retryTimer=null
   busy=true
   show('Синхронизация с Telegram…')
   try{
@@ -107,13 +112,29 @@ function createProgress(app,changed){
    changed(data)
   }
  }
- function record(idx,progress,reset=false){
+ // Local writes follow the simulation. Coalesce successive ticks into one
+ // cloud write per second and send immediately when leaving the board.
+ let pending
+ function flush(){
+  if(!pending)return
+  clearTimeout(pending);pending=null
+  dirty=true
+  if(!retryTimer)sync(false)
+ }
+ function record(idx,progress,reset=false,position){
   const updated=Math.max(Date.now(),data.updated+1)
   data={progress:progress.slice(),idx,updated,reset:reset?updated:data.reset}
+  if(position)data.position=position
   persist()
-  if(cloud){dirty=true;sync(false)}
+  if(!cloud)return
+  if(position){
+   if(!pending)pending=setTimeout(flush,1000)
+  }else{
+   clearTimeout(pending);pending=null
+   dirty=true;sync(false)
+  }
  }
  return {get data(){return data},get localOK(){return localOK},get ready(){return ready},
-  get status(){return status},enabled:!!cloud,settings,sync,record,
+  get status(){return status},enabled:!!cloud,settings,sync,record,flush,
   preferences(v){settings=v;persist()}}
 }

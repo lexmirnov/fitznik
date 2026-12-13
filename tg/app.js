@@ -33,8 +33,10 @@ function save(){
  saves.preferences({speed,sound,music,vibration})
  if(!saves.localOK)toast('На устройстве не удалось сохранить настройки')
 }
-function remember(reset=false){
- saves.record(idx,progress,reset)
+let waitingForInput=false,lastBoard='',attemptStamp=0,attemptReset=0
+function remember(reset=false,position){
+ saves.record(idx,progress,reset,position)
+ attemptStamp=saves.data.updated
  if(!saves.localOK)toast('Локальное сохранение недоступно')
 }
 function resumeButton(){
@@ -46,6 +48,11 @@ function resumeButton(){
 function applySync(data){
  progress=data.progress.slice()
  resumeButton()
+ if(mode==='play'&&!autoplay&&attemptReset!==data.reset&&modal!=='resetElsewhere'){
+  panel('resetElsewhere','Прогресс сброшен')
+  line('На другом устройстве сбросили прогресс. Эта попытка больше не сохраняется.')
+  add('В меню',home,true)
+ }
  if(mode==='home'&&!modal&&idx!==data.idx)prepare(data.idx,false)
  if(modal==='pick'){
   for(const el of $('body').querySelectorAll('[data-level]'))mark(el,Number(el.dataset.level)-1)
@@ -123,6 +130,7 @@ function syncButtons(){
  }
 }
 function suspend(){
+ saves.flush()
  clearInput()
  if(mode==='play'&&loaded&&!modal&&!g.dead&&!g.done)dialog('pause')
  soundtrack()
@@ -143,12 +151,19 @@ function telegram(){
   tg.onEvent('safeAreaChanged',safeArea)
   tg.onEvent('contentSafeAreaChanged',safeArea)
   tg.onEvent('fullscreenChanged',()=>{safeArea();fullState()})
-  tg.onEvent('fullscreenFailed',()=>{safeArea();fullState();tg.expand();toast('Полный экран недоступен')})
+  tg.onEvent('fullscreenFailed',()=>{
+   safeArea();fullState()
+   if(!tg.isFullscreen){tg.expand();toast('Полный экран недоступен')}
+  })
   tg.onEvent('deactivated',()=>{active=false;suspend()})
   tg.onEvent('activated',()=>{active=true;frameTime=performance.now();safeArea();soundtrack();resumeSync()})
   tg.setBottomBarColor('#191511')
  }
  tg.expand();safeArea();syncButtons();fullState();tg.ready()
+ // Ask once per launch. Rotation resizes the board and respects a manual exit.
+ if(['android','android_x','ios'].includes(tg.platform)&&tg.isVersionAtLeast('8.0')&&!tg.isFullscreen){
+  tg.requestFullscreen()
+ }
  resumeSync()
 }
 function counter(){
@@ -168,11 +183,15 @@ function imageReady(name){
  return decoded.get(name)
 }
 const core=['basegfx.png','basictiles.png','basicoverlay.png','spinningthings.png','exits.png','wulfstanding.png','wulfwalking.png','wulfdying.png','explosion1.jpg']
-function prepare(i,playing,auto=false){
+function prepare(i,playing,auto=false,position){
  clearInput()
  const ticket=++loadId
  loaded=false;idx=i;mode=playing?'play':'home';autoplay=auto;elapsed=0;typed=''
- g=game(levels[idx]);pics.river=null
+ waitingForInput=!!position
+ lastBoard=position?JSON.stringify([position.rows,position.pack]):''
+ attemptReset=saves.data.reset
+ attemptStamp=saves.data.updated
+ g=position?restorePosition(levels[idx],position):game(levels[idx]);pics.river=null
  layout()
  const title=g.l.Title,num=(idx>=54?'Бонус '+(idx-53):'Уровень '+(idx+1))
  $('stage').dataset.mode=mode
@@ -185,7 +204,7 @@ function prepare(i,playing,auto=false){
  $('restart').disabled=auto
  dismiss()
  counter()
- if(playing&&!auto)remember()
+ if(playing&&!auto&&!position)remember()
  const need=[...core,g.l.Background.toLowerCase()]
  if(playing)need.push('sidepanel.jpg')
  const types=new Set(g.units.map(u=>u.k))
@@ -196,13 +215,14 @@ function prepare(i,playing,auto=false){
   if(ticket!==loadId)return
   makeWater();frameTime=performance.now();now=frameTime
   loaded=true;$('loading').hidden=true
+  if(position)toast('Позиция восстановлена. Нажми стрелку для продолжения')
   if(playing&&(document.hidden||!active))suspend()
  }).catch(e=>{
   logError(e)
   if(ticket!==loadId)return
   $('loading').textContent='Не удалось загрузить поле'
   panel('load','Загрузка прервана')
-  add('Повторить',()=>prepare(idx,playing,auto),true)
+  add('Повторить',()=>prepare(idx,playing,auto,position),true)
   add('К уровням',()=>dialog('pick'))
  })
 }
@@ -215,16 +235,26 @@ function tick(){
  for(const name of g.events)fx(name)
  if(g.events.includes('DropBomb'))fx('CherryBombFuse')
  if(g.dead){
+  if(!autoplay&&attemptStamp===saves.data.updated)remember()
   deathAt=now;elapsed=period();clearInput()
   fx(({Snake:'SnakeFire',Spider:'SpiderAttack',CherryBomb:'PlayerDying'})[g.dead.k])
  }else if(g.done){
   finishedAt=now;elapsed=period();clearInput()
-  if(!autoplay){
+  if(!autoplay&&attemptReset===saves.data.reset){
    progress[idx]=Math.max(progress[idx],g.gems===g.ng?2:1)
    remember()
    if(vibration&&tg?.isVersionAtLeast('6.1'))tg.HapticFeedback.notificationOccurred('success')
   }
- }else if(g.info){
+ }else if(!autoplay&&attemptReset===saves.data.reset&&(cmd||lastBoard&&attemptStamp===saves.data.updated)){
+  // An idle enemy must not reclaim a newer save from another device.
+  const position=capturePosition(g)
+  const board=JSON.stringify([position.rows,position.pack])
+  if(cmd||board!==lastBoard){
+   lastBoard=board
+   remember(false,position)
+  }
+ }
+ if(!g.dead&&!g.done&&g.info){
   const u=g.info;g.info=null
   if(!autoplay&&(u.PopupOnce!=='True'||!seen.has(u.ImageName))){seen.add(u.ImageName);dialog('info',u.ImageName)}
  }
@@ -234,7 +264,7 @@ function animate(t){
  const dt=Math.max(0,t-frameTime);frameTime=t;now=t
  if(loaded&&!modal&&active&&!document.hidden){
   if(mode==='play'){
-   if(!g.dead&&!g.done){
+   if(!g.dead&&!g.done&&!waitingForInput){
     elapsed+=dt
     while(elapsed>=period()&&!modal&&!g.dead&&!g.done){elapsed-=period();tick()}
    }else if(g.dead&&now-deathAt>970)dialog('dead')
@@ -257,6 +287,7 @@ function clearInput(){
 function available(){return mode==='play'&&loaded&&!modal&&!autoplay&&!g.dead&&!g.done&&active}
 function press(k){
  if(!available()||held.includes(k))return
+ waitingForInput=false
  held.push(k)
  if(queue.length<3)queue.push(k)
  document.querySelector('[data-dir="'+k+'"]').classList.add('down')
@@ -287,7 +318,7 @@ $('pad').onpointerup=$('pad').onpointercancel=$('pad').onlostpointercapture=e=>{
  padFinger=padKey=null
 }
 function drop(){
- if(available()&&g.pack.length){bomb=true;haptic()}
+ if(available()&&g.pack.length){waitingForInput=false;bomb=true;haptic()}
 }
 $('drop').onpointerdown=e=>{e.preventDefault();$('drop').setPointerCapture(e.pointerId);$('drop').classList.add('down');drop()}
 $('drop').onpointerup=$('drop').onpointercancel=$('drop').onlostpointercapture=()=>$('drop').classList.remove('down')
@@ -303,6 +334,7 @@ const tips={
  'Popup_SaveYourBombs.jpg':['Береги бомбы','Тщательно обдумай первый ход. От него зависит, хватит ли тебе бомб.']
 }
 function panel(key,title){
+ saves.flush()
  clearInput();modal=key;$('overlay').hidden=false;$('stage').inert=true
  $('heading').textContent=title;$('body').replaceChildren();$('body').scrollTop=0
  $('close').hidden=key==='load'
@@ -325,6 +357,10 @@ function picture(name,alt){
  const im=new Image();im.src='art/'+name;im.alt=alt;$('body').append(im)
 }
 function openLevel(i){fx('MenuSelect');prepare(i,true)}
+function continueGame(){
+ fx('MenuSelect')
+ prepare(saves.data.idx,true,false,saves.data.position)
+}
 function retry(){prepare(idx,true)}
 function home(){prepare(saves.data.idx,false);resumeSync()}
 function mark(el,i){
@@ -403,7 +439,7 @@ function dialog(key,value){
    add('Настройки',options)
    add('В меню',home);break
   case 'demo':
-   panel(key,'Показать решение?');line('Текущая попытка завершится. Показ решения не засчитывается как победа.')
+   panel(key,'Показать решение?');line('Сохранённую попытку можно продолжить из меню. Показ решения не засчитывается как победа.')
    add('Смотреть',()=>prepare(idx,true,true),true);add('Отмена',back);break
   case 'restart':
    panel(key,'Начать сначала?');line(g.l.Title)
@@ -436,7 +472,7 @@ function dialog(key,value){
 }
 function back(){
  if(!modal){if(mode==='play'&&!g.dead&&!g.done)dialog('pause');return}
- if(modal==='load'){home();return}
+ if(modal==='load'||modal==='resetElsewhere'){home();return}
  if(modal==='credits'||modal==='clear'||modal==='rules'&&returnPage==='options'){options();return}
  if(modal==='done'||modal==='dead'){home();return}
  if(mode==='play'&&['options','pick','demo'].includes(modal)){
@@ -450,7 +486,7 @@ function back(){
 $('left').onclick=()=>{if(mode==='home')options();else back()}
 $('panelMenu').onclick=back
 $('wide').onclick=fullscreen
-$('begin').onclick=()=>openLevel(idx)
+$('begin').onclick=continueGame
 $('levels').onclick=selectLevel
 $('rules').onclick=()=>{returnPage='';dialog('rules')}
 $('restart').onclick=()=>{if(available())dialog('restart')}
@@ -469,7 +505,7 @@ window.addEventListener('keydown',e=>{
   }
   return
  }
- if(k==='Enter'&&saves.ready&&mode==='home'&&document.activeElement===document.body){e.preventDefault();unlock();openLevel(idx);return}
+ if(k==='Enter'&&saves.ready&&mode==='home'&&document.activeElement===document.body){e.preventDefault();unlock();continueGame();return}
  if(k==='KeyF'){fullscreen();return}
  if(mode!=='play')return
  unlock()
@@ -492,6 +528,7 @@ document.addEventListener('visibilitychange',()=>{
  if(document.hidden)suspend()
  else{frameTime=performance.now();soundtrack();resumeSync()}
 })
+window.addEventListener('pagehide',saves.flush)
 window.addEventListener('online',resumeSync)
 window.addEventListener('pageshow',e=>{if(e.persisted)resumeSync()})
 prepare(idx,false)
