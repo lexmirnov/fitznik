@@ -197,3 +197,23 @@ h1{font:700 23px/1.1 Georgia,serif;color:#ffda93;text-align:center;margin:10px 4
  .pc-home #menuBox svg{width:1.22em;height:1.22em}
  .pc-home header .icon:hover{color:#ffdc91;background:#ffdd9112}
 }
+[data-mode=play] #soundQuick{display:none}
+#soundQuick[aria-pressed=false]{color:#c3a889}
+@container (min-width:780px) and (min-height:450px){
+ .pc-home #menuBox{grid-template-columns:1fr clamp(48px,4 * var(--scale),86px) 1fr}
+ .pc-home #logo,.pc-home #homeTitle{grid-column:1/-1}
+ .pc-home #start{display:grid;grid-area:3/1/5/4;grid-template-rows:auto auto;gap:inherit;width:100%;height:auto}
+ .pc-home #begin{grid-row:1}
+ .pc-home #levels,.pc-home #rules{grid-row:2}
+ .pc-home #soundQuick{grid-column:2}
+ .pc-home #soundQuick:after{content:none}
+ .pc-home #wide{grid-column:3}
+}
+@container (min-width:780px) and (max-width:980px) and (min-height:450px){
+ .pc-home header .icon:after{content:none}
+}
+.navigating :is(#stage,#sheet) button:focus{
+ outline:3px solid #fff3b1;outline-offset:2px;box-shadow:0 0 0 5px #8f4e0a,0 0 20px #ffba5466
+}
+.navigating #body .grid button:focus{outline-offset:-3px;background:#a0601f;color:white}
+#body button{scroll-margin:8px}

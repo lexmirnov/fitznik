@@ -319,6 +319,7 @@ function tick(){
 }
 let lastRender=-100
 function animate(t){
+ pollController(t)
  const dt=Math.max(0,t-frameTime);frameTime=t;now=t
  if(loaded&&!modal&&active&&!document.hidden){
   if(mode==='play'){
@@ -341,6 +342,8 @@ const keysDown=new Map()
 const moves={ArrowUp:4,ArrowDown:6,ArrowLeft:8,ArrowRight:10}
 let held=[],queue=[],bomb=false,padFinger=null,padKey=null
 function clearInput(){
+ if(controllerIndex!==null&&(stickDirection||previousButtons))neutralRequired=true
+ stickDirection=null
  keysDown.clear()
  held=[];queue=[];bomb=false;padFinger=null;padKey=null
  document.querySelectorAll('.down').forEach(e=>e.classList.remove('down'))
@@ -399,11 +402,11 @@ function panel(key,title){
  clearInput();modal=key;$('overlay').hidden=false;$('stage').inert=true
  $('heading').textContent=title;$('body').replaceChildren();$('body').scrollTop=0
  $('close').hidden=key==='load'||key==='pay'
- syncButtons();soundtrack()
+ syncButtons();soundtrack();focusMenu()
 }
 function dismiss(){
  clearInput();modal='';$('overlay').hidden=true;$('stage').inert=false
- frameTime=performance.now();syncButtons();soundtrack()
+ frameTime=performance.now();syncButtons();soundtrack();focusMenu()
 }
 function add(label,fn,primary=false){
  let el=document.createElement('button');el.textContent=label
@@ -423,7 +426,7 @@ function continueGame(){
  prepare(saves.data.idx,true,false,saves.data.position)
 }
 function retry(){prepare(idx,true)}
-function home(){prepare(saves.data.idx,false);resumeSync()}
+function home(){homeChoice='begin';prepare(saves.data.idx,false);resumeSync()}
 function mark(el,i){
  const n=i>=54?'Бонус '+(i-53):'Уровень '+(i+1)
  el.dataset.result=progress[i]
@@ -444,6 +447,18 @@ function selectLevel(){
  line('✓ Пройдено     ★ Все самоцветы','h2')
  $('body').querySelector('.current').scrollIntoView({block:'nearest'})
 }
+function soundIcon(){
+ headerIcon('soundQuick',sound?'audible':'muted',sound?'Выключить звуки':'Включить звуки')
+ $('soundQuick').setAttribute('aria-pressed',String(sound))
+}
+function toggleSound(){
+ sound=!sound
+ if(mainGain)mainGain.gain.value=sound?.62:0
+ soundIcon()
+ if(sound)fx('MenuSelect')
+}
+soundIcon()
+$('soundQuick').onclick=()=>{toggleSound();save()}
 function options(){
  panel('options','Настройки')
  if(saves.enabled)add(saves.status,()=>saves.sync()).id='cloudStatus'
@@ -456,7 +471,7 @@ function options(){
  option('Отмена ходов',()=>undoEnabled,()=>{undoEnabled=!undoEnabled;updateUndo()})
  line('В запасе '+saves.balance()+' ★. Отмена — '+saves.cost(false)+' ★. Каждая звезда за уровень начисляется один раз.')
  if(desktop())option('WASD и пробел',()=>extraKeys,()=>{extraKeys=!extraKeys;keyHints()})
- option('Звуки',()=>sound,()=>{sound=!sound;if(mainGain)mainGain.gain.value=sound?.62:0;if(sound)fx('MenuSelect')})
+ option('Звуки',()=>sound,toggleSound)
  option('Музыка',()=>music,()=>{music=!music})
  if(tg?.isVersionAtLeast('6.1'))option('Вибрация',()=>vibration,()=>{vibration=!vibration;haptic()})
  const row=document.createElement('div');row.className='speed'
@@ -493,7 +508,10 @@ function dialog(key,value){
    line('Отмена ходов','h2')
    line('Включи отмену в настройках. Кнопка со стрелкой назад или Z возвращает позицию перед шагом или установкой бомбы. Доступны ходы текущей попытки на этом устройстве. После загрузки сохранения история начинается заново.')
    line('Цена растёт вдвое от 1 ★. После гибели отмена стоит минимум 8 ★. Только прохождение уровня сбрасывает цену. Звёзды на карте остаются. В Telegram для списания нужна связь.')
+   line('Геймпад','h2')
+   line('Крестовина или левый стик — движение и меню. A — выбор или бомба, B — назад, Start — пауза. X — отмена хода, Y — перезапуск с подтверждением.')
    line('На клавиатуре','h2')
+   line('Стрелки выбирают пункт меню, Enter подтверждает, Esc возвращает назад.')
    if(desktop())line('В настройках можно включить WASD для движения и пробел вместо Enter в меню. Клавиши работают и при русской раскладке.')
    line('Стрелки для движения, пробел для бомбы, R для повтора, Esc для паузы, F для полного экрана. В паузе доступны настройки и показ решения.')
    add('Понятно',back,true);break
@@ -566,20 +584,30 @@ $('close').onclick=back
 document.addEventListener('pointerdown',unlock)
 document.addEventListener('fullscreenchange',fullState)
 window.addEventListener('keydown',e=>{
- if(e.ctrlKey||e.altKey||e.metaKey||e.repeat)return
+ if(e.ctrlKey||e.altKey||e.metaKey)return
  const k=e.code
- const confirm=k==='Enter'||(extraKeys&&k==='Space')
- if(k==='Escape'){e.preventDefault();back();return}
- if(k==='KeyZ'&&(!modal||modal==='dead')){askUndo();return}
- if(k==='KeyR'&&mode==='play'&&(!modal||modal==='dead')){retry();return}
- if(modal){
-  if(k==='Space'&&modal==='dead'){e.preventDefault();retry()}
-  else if(confirm&&(document.activeElement===document.body||!document.activeElement.isConnected)){
-   e.preventDefault();$('body').querySelector('button.gold')?.click()
-  }
+ const direction=moves[k]?k:extraKeys&&aliases[k]
+ const menu=modal||mode==='home'
+ if(menu&&direction){
+  e.preventDefault()
+  if(!e.repeat||keysDown.has(k))navigate(direction)
+  keysDown.set(k,direction);return
+ }
+ if(e.repeat){
+  if(k==='Enter'||k==='Space')e.preventDefault()
   return
  }
- if(confirm&&saves.ready&&mode==='home'&&document.activeElement===document.body){e.preventDefault();unlock();continueGame();return}
+ const confirm=k==='Enter'||(extraKeys&&k==='Space')
+ if(k==='Escape'){navigating=true;e.preventDefault();back();return}
+ if(menu&&confirm){
+  e.preventDefault()
+  if(document.activeElement===$('close'))back()
+  else chooseMenu()
+  return
+ }
+ if(k==='KeyZ'&&(!modal||modal==='dead')){askUndo();return}
+ if(k==='KeyR'&&mode==='play'&&(!modal||modal==='dead')){retry();return}
+ if(modal)return
  if(k==='KeyF'){fullscreen();return}
  if(mode!=='play')return
  unlock()
@@ -587,7 +615,6 @@ window.addEventListener('keydown',e=>{
   typed=(typed+k.slice(3)).slice(-7)
   if(typed==='SOLVEIT'){prepare(idx,true,true);return}
  }
- const direction=moves[k]?k:extraKeys&&aliases[k]
  if(direction&&available()){
   e.preventDefault();keysDown.set(k,direction);press(direction)
  }
