@@ -106,6 +106,10 @@ function safeArea(){
  for(const side of ['top','right','bottom','left']){
   $('safe').style.setProperty('--'+side,((safe?.[side]||0)+(content?.[side]||0))+'px')
  }
+ // Only Android's confirmed fullscreen has the two corner controls.
+ const android=tg.platform==='android'||tg.platform==='android_x'
+ $('safe').classList.toggle('android-full',android&&!!tg.isFullscreen)
+ $('safe').style.setProperty('--telegram-top',(content?.top||0)+'px')
  const h=tg.viewportStableHeight
  document.body.style.height=h>0?Math.min(h,innerHeight)+'px':''
 }
@@ -139,7 +143,7 @@ function telegram(){
   tg.onEvent('safeAreaChanged',safeArea)
   tg.onEvent('contentSafeAreaChanged',safeArea)
   tg.onEvent('fullscreenChanged',()=>{safeArea();fullState()})
-  tg.onEvent('fullscreenFailed',()=>{tg.expand();toast('Полный экран недоступен')})
+  tg.onEvent('fullscreenFailed',()=>{safeArea();fullState();tg.expand();toast('Полный экран недоступен')})
   tg.onEvent('deactivated',()=>{active=false;suspend()})
   tg.onEvent('activated',()=>{active=true;frameTime=performance.now();safeArea();soundtrack();resumeSync()})
   tg.setBottomBarColor('#191511')
