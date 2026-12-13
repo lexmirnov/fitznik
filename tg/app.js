@@ -10,6 +10,7 @@ function desktop(){
 }
 function layout(){
  const pc=desktop()&&mode==='play'
+ $('stage').classList.toggle('pc-home',desktop()&&mode==='home')
  $('stage').classList.toggle('desktop',pc)
  if(pc)$('wide').before($('undo'))
  else $('tools').prepend($('undo'))
@@ -20,7 +21,7 @@ function layout(){
 }
 mouse.addEventListener('change',()=>{clearInput();layout()})
 const historyMoves=[]
-let progress=Array(63).fill(0),idx=0,speed=0,sound=true,music=true,vibration=true,undoEnabled=false
+let progress=Array(63).fill(0),idx=0,speed=0,sound=true,music=true,vibration=true,undoEnabled=false,extraKeys=true
 let g,now=0,elapsed=0,deathAt=0,finishedAt=0,frameTime=0,autoplay=false,mode='home',modal='',loaded=false,loadId=0
 let tg,active=true,toastTimer,typed='',returnPage=''
 const logError=e=>console.warn(e)
@@ -31,9 +32,9 @@ function toast(text){
 const saves=createProgress(window.Telegram?.WebApp,applySync)
 progress=saves.data.progress.slice()
 idx=saves.data.idx
-;({speed=0,sound=true,music=true,vibration=true,undoEnabled=false}=saves.settings)
+;({speed=0,sound=true,music=true,vibration=true,undoEnabled=false,extraKeys=true}=saves.settings)
 function save(){
- saves.preferences({speed,sound,music,vibration,undoEnabled})
+ saves.preferences({speed,sound,music,vibration,undoEnabled,extraKeys})
  if(!saves.localOK)toast('На устройстве не удалось сохранить настройки')
 }
 let waitingForInput=false,lastBoard='',attemptStamp=0,attemptReset=0
@@ -42,7 +43,13 @@ function remember(reset=false,position){
  attemptStamp=saves.data.updated
  if(!saves.localOK)toast('Локальное сохранение недоступно')
 }
+function keyHints(){
+ $('moveHint').textContent=extraKeys?'Стрелки / WASD · ход':'Стрелки · ход'
+ $('begin').setAttribute('aria-keyshortcuts',extraKeys?'Enter Space':'Enter')
+}
+keyHints()
 function resumeButton(){
+ $('cleared').textContent='Пройдено '+progress.filter(Boolean).length+' из '+progress.length
  const {idx,updated,reset}=saves.data
  $('begin').disabled=!saves.ready
  $('begin').querySelector('span').textContent=!saves.ready?'Синхронизация…':
@@ -329,9 +336,12 @@ function animate(t){
  }
  requestAnimationFrame(animate)
 }
+const aliases={KeyW:'ArrowUp',KeyA:'ArrowLeft',KeyS:'ArrowDown',KeyD:'ArrowRight'}
+const keysDown=new Map()
 const moves={ArrowUp:4,ArrowDown:6,ArrowLeft:8,ArrowRight:10}
 let held=[],queue=[],bomb=false,padFinger=null,padKey=null
 function clearInput(){
+ keysDown.clear()
  held=[];queue=[];bomb=false;padFinger=null;padKey=null
  document.querySelectorAll('.down').forEach(e=>e.classList.remove('down'))
 }
@@ -354,7 +364,7 @@ function steer(e){
  const d=Math.max(Math.abs(a),Math.abs(b))
  const k=d>.56||d<.14?null:Math.abs(a)>Math.abs(b)?a<0?'ArrowLeft':'ArrowRight':b<0?'ArrowUp':'ArrowDown'
  if(k===padKey)return
- if(padKey)release(padKey)
+ if(padKey&&![...keysDown.values()].includes(padKey))release(padKey)
  padKey=k
  if(k){press(k);haptic()}
 }
@@ -365,7 +375,7 @@ $('pad').onpointerdown=e=>{
 $('pad').onpointermove=steer
 $('pad').onpointerup=$('pad').onpointercancel=$('pad').onlostpointercapture=e=>{
  if(e.pointerId!==padFinger)return
- if(padKey)release(padKey)
+ if(padKey&&![...keysDown.values()].includes(padKey))release(padKey)
  padFinger=padKey=null
 }
 function drop(){
@@ -445,6 +455,7 @@ function options(){
  }
  option('Отмена ходов',()=>undoEnabled,()=>{undoEnabled=!undoEnabled;updateUndo()})
  line('В запасе '+saves.balance()+' ★. Отмена — '+saves.cost(false)+' ★. Каждая звезда за уровень начисляется один раз.')
+ if(desktop())option('WASD и пробел',()=>extraKeys,()=>{extraKeys=!extraKeys;keyHints()})
  option('Звуки',()=>sound,()=>{sound=!sound;if(mainGain)mainGain.gain.value=sound?.62:0;if(sound)fx('MenuSelect')})
  option('Музыка',()=>music,()=>{music=!music})
  if(tg?.isVersionAtLeast('6.1'))option('Вибрация',()=>vibration,()=>{vibration=!vibration;haptic()})
@@ -483,6 +494,7 @@ function dialog(key,value){
    line('Включи отмену в настройках. Кнопка со стрелкой назад или Z возвращает позицию перед шагом или установкой бомбы. Доступны ходы текущей попытки на этом устройстве. После загрузки сохранения история начинается заново.')
    line('Цена растёт вдвое от 1 ★. После гибели отмена стоит минимум 8 ★. Только прохождение уровня сбрасывает цену. Звёзды на карте остаются. В Telegram для списания нужна связь.')
    line('На клавиатуре','h2')
+   if(desktop())line('В настройках можно включить WASD для движения и пробел вместо Enter в меню. Клавиши работают и при русской раскладке.')
    line('Стрелки для движения, пробел для бомбы, R для повтора, Esc для паузы, F для полного экрана. В паузе доступны настройки и показ решения.')
    add('Понятно',back,true);break
   case 'pause':
@@ -556,17 +568,18 @@ document.addEventListener('fullscreenchange',fullState)
 window.addEventListener('keydown',e=>{
  if(e.ctrlKey||e.altKey||e.metaKey||e.repeat)return
  const k=e.code
+ const confirm=k==='Enter'||(extraKeys&&k==='Space')
  if(k==='Escape'){e.preventDefault();back();return}
  if(k==='KeyZ'&&(!modal||modal==='dead')){askUndo();return}
  if(k==='KeyR'&&mode==='play'&&(!modal||modal==='dead')){retry();return}
  if(modal){
   if(k==='Space'&&modal==='dead'){e.preventDefault();retry()}
-  else if(k==='Enter'&&(document.activeElement===document.body||!document.activeElement.isConnected)){
+  else if(confirm&&(document.activeElement===document.body||!document.activeElement.isConnected)){
    e.preventDefault();$('body').querySelector('button.gold')?.click()
   }
   return
  }
- if(k==='Enter'&&saves.ready&&mode==='home'&&document.activeElement===document.body){e.preventDefault();unlock();continueGame();return}
+ if(confirm&&saves.ready&&mode==='home'&&document.activeElement===document.body){e.preventDefault();unlock();continueGame();return}
  if(k==='KeyF'){fullscreen();return}
  if(mode!=='play')return
  unlock()
@@ -574,7 +587,10 @@ window.addEventListener('keydown',e=>{
   typed=(typed+k.slice(3)).slice(-7)
   if(typed==='SOLVEIT'){prepare(idx,true,true);return}
  }
- if(moves[k]){e.preventDefault();press(k)}
+ const direction=moves[k]?k:extraKeys&&aliases[k]
+ if(direction&&available()){
+  e.preventDefault();keysDown.set(k,direction);press(direction)
+ }
  if(k==='Space'){e.preventDefault();drop()}
  if(k==='KeyP'){e.preventDefault();back()}
  if(['NumpadAdd','Equal','NumpadSubtract','Minus'].includes(k)){
@@ -582,7 +598,12 @@ window.addEventListener('keydown',e=>{
   save();toast('Скорость '+speed)
  }
 })
-window.addEventListener('keyup',e=>{if(moves[e.code])release(e.code)})
+window.addEventListener('keyup',e=>{
+ const direction=keysDown.get(e.code)
+ if(!direction)return
+ keysDown.delete(e.code)
+ if(![...keysDown.values()].includes(direction)&&padKey!==direction)release(direction)
+})
 window.addEventListener('blur',clearInput)
 window.addEventListener('resize',()=>{clearInput();if(tg)safeArea()})
 document.addEventListener('visibilitychange',()=>{

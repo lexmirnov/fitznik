@@ -21,6 +21,7 @@ small{font-size:11px;letter-spacing:1.9px;color:var(--gold);text-transform:upper
 strong{font:700 clamp(16px,4.7cqw,21px)/1.1 Georgia,serif;text-wrap:balance;margin:3px 0}
 #homeTitle strong{font-size:clamp(20px,min(5.9cqw,4cqh),28px)}
 #homeNumber:before,#homeNumber:after{content:"";display:inline-block;width:29px;height:1px;vertical-align:middle;background:#ac7c42;margin:0 10px}
+:where([data-mode=home]) #view{grid-row:2}
 #view{grid-column:1/-1;min-width:0;min-height:0;display:grid;place-items:center;container-type:size;margin:5px 7px}
 #border{position:relative;width:min(100cqw,106.666667cqh);aspect-ratio:16/15;box-shadow:0 0 0 2px #110c07,0 0 0 3px #906735,0 0 0 5px #312214,0 8px 26px #0009;background:#130f09}
 canvas{display:block;width:100%;height:100%;image-rendering:pixelated}
@@ -164,3 +165,35 @@ h1{font:700 23px/1.1 Georgia,serif;color:#ffda93;text-align:center;margin:10px 4
 #tools #undo:not([hidden])+#restart svg{width:22px}
 #body button[aria-pressed]+p{font-size:14px;text-align:center;margin:10px 0}
 @container(max-width:710px){#stage.desktop:has(#undo:not([hidden])) #shortcuts{display:none}}
+#menuBox{display:contents}
+#cleared{display:none}
+@container (min-width:780px) and (min-height:450px){
+ #stage.pc-home[data-mode=home]{
+  width:min(91cqw,155cqh,2160px);max-width:none;padding:0;
+  grid-template-columns:61% 33%;column-gap:6%;grid-template-rows:100%;
+  --scale:min(1cqw,1.7cqh,24px)
+ }
+ .pc-home #view{grid-area:1/1;margin:16px 8px}
+ .pc-home #border{box-shadow:0 0 0 2px #100a04,0 0 0 4px #b08241,0 0 0 8px #3a2816,0 0 0 9px #74522a,0 20px 58px #000b}
+ .pc-home #menuBox{
+  grid-area:1/2;align-self:center;display:grid;grid-template-columns:1fr 1fr;
+  gap:clamp(10px,1.2 * var(--scale),24px);text-align:center
+ }
+ .pc-home header{display:contents}
+ .pc-home #logo{grid-area:1/1/2/3;width:76%;justify-self:center;filter:drop-shadow(0 6px 6px #0009)}
+ .pc-home #homeTitle{grid-area:2/1/3/3;padding:clamp(6px,1.6 * var(--scale),34px) 0}
+ .pc-home #homeNumber{font-size:clamp(11px,0.98 * var(--scale),22px);letter-spacing:.22em}
+ .pc-home #homeNumber:before,.pc-home #homeNumber:after{width:3.3em;margin:0 1em}
+ .pc-home #homeTitle strong{font-size:clamp(23px,2.7 * var(--scale),60px);margin:.3em 0;line-height:1.04}
+ .pc-home #cleared{display:block;color:#dbbf94;font-size:clamp(13px,1.2 * var(--scale),26px)}
+ .pc-home #start{display:contents}
+ .pc-home #begin{grid-area:3/1/4/3;font-size:clamp(20px,2 * var(--scale),42px);min-height:clamp(52px,5.6 * var(--scale),118px)}
+ .pc-home #levels,.pc-home #rules{grid-row:4;font-size:clamp(14px,1.38 * var(--scale),31px);min-height:clamp(48px,4.7 * var(--scale),96px)}
+ .pc-home header .icon{grid-row:5;width:100%;height:auto;min-height:clamp(48px,4 * var(--scale),84px);font-size:clamp(13px,1.14 * var(--scale),25px);border:none;background:none;box-shadow:none;color:#dfc59e}
+ .pc-home header .icon:after{content:attr(aria-label)}
+ .pc-home #wide{grid-column:2}
+ .pc-home #left{grid-column:1}
+ .pc-home #menuBox button{gap:.47em;border-radius:clamp(10px,1.1 * var(--scale),24px)}
+ .pc-home #menuBox svg{width:1.22em;height:1.22em}
+ .pc-home header .icon:hover{color:#ffdc91;background:#ffdd9112}
+}
