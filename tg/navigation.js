@@ -86,7 +86,7 @@ function pollController(t){
  if(!device?.connected){
   if(controllerIndex!==null){
    stopController();previousButtons=0;controllerIndex=null
-   if(available())dialog('pause')
+   if(!arrival&&available())dialog('pause')
   }
   device=Array.from(pads).find(p=>p?.connected&&p.mapping==='standard')
   if(!device)return
@@ -103,6 +103,10 @@ function pollController(t){
   direction=Math.abs(x)>Math.abs(y)?x<0?'ArrowLeft':'ArrowRight':y<0?'ArrowUp':'ArrowDown'
  if(neutralRequired){
   if(!direction&&!bits)neutralRequired=false
+  return
+ }
+ if(arrival){
+  if(tapped||direction){neutralRequired=true;finishReveal()}
   return
  }
  if(tapped){

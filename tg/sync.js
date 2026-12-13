@@ -50,7 +50,8 @@ function createProgress(app,changed){
   if(saved){
    data=read({updated:0,reset:0,...saved})
    if(slotKey.test(saved.slot))slot=saved.slot
-   settings={extraKeys:saved.extraKeys!==false,undoEnabled:saved.undoEnabled===true,speed:Number.isInteger(saved.speed)&&Math.abs(saved.speed)<=3?saved.speed:0,
+   settings={hd:saved.hd!==false,extraKeys:saved.extraKeys!==false,undoEnabled:saved.undoEnabled===true,speed:Number.isInteger(saved.speed)&&Math.abs(saved.speed)<=3?saved.speed:0,
+    restoreAudio:['music','sound'].includes(saved.restoreAudio)?saved.restoreAudio:'both',
     sound:saved.sound!==false,music:saved.music!==false,vibration:saved.vibration!==false}
   }
  }catch(e){diskError(e)}

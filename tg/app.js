@@ -1,6 +1,7 @@
 'use strict'
 const $=id=>document.getElementById(id)
-const canvas=$('screen'),ctx=canvas.getContext('2d',{alpha:false}),pics={}
+const canvas=$('screen'),ctx=canvas.getContext('2d',{alpha:false})
+let pics={},hd=true
 const mouse=matchMedia('(hover:hover) and (pointer:fine)')
 function desktop(){
  const platform=tg?.platform
@@ -14,7 +15,11 @@ function layout(){
  $('stage').classList.toggle('desktop',pc)
  if(pc)$('wide').before($('undo'))
  else $('tools').prepend($('undo'))
- canvas.width=pc?640:512
+ const density=hd?4:1
+ document.body.classList.toggle('hd',hd)
+ canvas.width=(pc?640:512)*density
+ canvas.height=480*density
+ ctx.scale(density,density)
  ctx.imageSmoothingEnabled=false
  if(!pc)ctx.translate(-128,0)
  if(loaded)field()
@@ -32,9 +37,9 @@ function toast(text){
 const saves=createProgress(window.Telegram?.WebApp,applySync)
 progress=saves.data.progress.slice()
 idx=saves.data.idx
-;({speed=0,sound=true,music=true,vibration=true,undoEnabled=false,extraKeys=true}=saves.settings)
+;({hd=true,speed=0,sound=true,music=true,vibration=true,undoEnabled=false,extraKeys=true}=saves.settings)
 function save(){
- saves.preferences({speed,sound,music,vibration,undoEnabled,extraKeys})
+ saves.preferences({hd,speed,sound,music,restoreAudio,vibration,undoEnabled,extraKeys})
  if(!saves.localOK)toast('На устройстве не удалось сохранить настройки')
 }
 let waitingForInput=false,lastBoard='',attemptStamp=0,attemptReset=0
@@ -71,11 +76,12 @@ function applySync(data){
 }
 function resumeSync(){if(tg&&active&&!document.hidden)saves.sync()}
 const period=()=>[460,350,270,205,170,135,105][speed+3]
+let restoreAudio=saves.settings.restoreAudio||'both'
 let bgm,track,ac,mainGain
 const buffers=new Map()
 function unlock(){
  if(!ac&&window.AudioContext){
-  ac=new AudioContext();mainGain=ac.createGain();mainGain.gain.value=.62;mainGain.connect(ac.destination)
+  ac=new AudioContext();mainGain=ac.createGain();mainGain.gain.value=sound?.62:0;mainGain.connect(ac.destination)
  }
  if(ac?.state==='suspended'&&!document.hidden)ac.resume().catch(logError)
 }
@@ -143,7 +149,7 @@ function syncButtons(){
 function suspend(){
  saves.flush()
  clearInput()
- if(mode==='play'&&loaded&&!modal&&!g.dead&&!g.done)dialog('pause')
+ if(mode==='play'&&loaded&&!modal&&!arrival&&!g.dead&&!g.done)dialog('pause')
  soundtrack()
  if(ac?.state==='running')ac.suspend().catch(logError)
 }
@@ -223,26 +229,24 @@ function counter(){
  if($('stock').textContent!==b)$('stock').textContent=b
  $('drop').disabled=!g.pack.length||autoplay
 }
-const decoded=new Map()
-function imageReady(name){
- if(!decoded.has(name)){
-  const img=new Image()
-  img.src='art/'+name
-  decoded.set(name,img.decode().then(()=>{pics[name]=img}).catch(e=>{decoded.delete(name);throw e}))
- }
- return decoded.get(name)
+async function imageReady(name,tint){
+ const path=/^(hero|portrait)\d$/.test(name)?'hd/'+name+'.webp':hd?'hd/'+(name==='waterbw.jpg'?'water-'+tint:name.slice(0,-4))+'.webp':'art/'+name
+ const img=new Image()
+ img.src=path
+ await img.decode()
+ return [name,img]
 }
-const core=['basegfx.png','basictiles.png','basicoverlay.png','spinningthings.png','exits.png','wulfstanding.png','wulfwalking.png','wulfdying.png','explosion1.jpg']
+const core=['hero1','hero2','hero3','portrait0','portrait1','portrait2','portrait3','basegfx.png','basictiles.png','basicoverlay.png','spinningthings.png','exits.png','wulfstanding.png','wulfwalking.png','wulfdying.png','explosion1.jpg']
 function prepare(i,playing,auto=false,position){
+ finishReveal();pendingInfo=null
  clearInput()
- const ticket=++loadId
  loaded=false;idx=i;mode=playing?'play':'home';autoplay=auto;elapsed=0;typed=''
  historyMoves.length=0
  waitingForInput=!!position
  lastBoard=position?JSON.stringify([position.rows,position.pack]):''
  attemptReset=saves.data.reset
  attemptStamp=saves.data.updated
- g=position?restorePosition(levels[idx],position):game(levels[idx]);pics.river=null
+ g=position?restorePosition(levels[idx],position):game(levels[idx])
  layout()
  const title=g.l.Title,num=(idx>=54?'Бонус '+(idx-53):'Уровень '+(idx+1))
  $('stage').dataset.mode=mode
@@ -251,30 +255,39 @@ function prepare(i,playing,auto=false,position){
  $('number').textContent=auto?'Решение · '+num:num
  $('title').textContent=title
  resumeButton()
- $('loading').textContent='Загрузка…';$('loading').hidden=false
  $('restart').disabled=auto
  updateUndo()
  dismiss()
  counter()
  if(playing&&!auto&&!position)remember()
+ loadGraphics(!!position)
+}
+function loadGraphics(restored=false){
+ const ticket=++loadId,playing=mode==='play'
+ loaded=false
+ $('loading').textContent='Загрузка…'
+ $('loading').hidden=false
  const need=[...core,g.l.Background.toLowerCase()]
  if(playing)need.push('sidepanel.jpg')
  const types=new Set(g.units.map(u=>u.k))
  if(types.has('Water'))need.push('waterbw.jpg','watertemplates.jpg')
  if(types.has('Spider'))need.push('spider.png')
  if(types.has('Snake'))need.push('snake1.png')
- Promise.all(need.map(imageReady)).then(()=>{
+ const tint=g.units.find(u=>u.k==='Water')?.Tint||g.l.WaterTint||'806040'
+ Promise.all(need.map(name=>imageReady(name,tint))).then(entries=>{
   if(ticket!==loadId)return
+  pics=Object.fromEntries(entries)
   makeWater();frameTime=performance.now();now=frameTime
-  loaded=true;$('loading').hidden=true
-  if(position)toast('Позиция восстановлена. Нажми стрелку для продолжения')
+  loaded=true;field();$('loading').hidden=true
+  if(playing&&!autoplay&&owner?.remind&&!preview&&!modal)remindPersonal()
+  else if(restored)toast('Позиция восстановлена. Нажми стрелку для продолжения')
   if(playing&&(document.hidden||!active))suspend()
  }).catch(e=>{
   logError(e)
   if(ticket!==loadId)return
   $('loading').textContent='Не удалось загрузить поле'
   panel('load','Загрузка прервана')
-  add('Повторить',()=>prepare(idx,playing,auto,position),true)
+  add('Повторить',()=>{dismiss();loadGraphics(restored)},true)
   add('К уровням',()=>dialog('pick'))
  })
 }
@@ -285,6 +298,7 @@ function tick(){
  if(cmd===undefined){dialog('pause');toast('Запись завершена');return}
  const before=undoEnabled&&!autoplay&&cmd?capturePosition(g):null
  step(g,cmd);counter()
+ checkPersonalGem()
  if(before&&(g.p.i!==g.p.prev||g.events.includes('DropBomb'))){
   historyMoves.push(before)
   if(historyMoves.length>6)historyMoves.shift()
@@ -314,18 +328,33 @@ function tick(){
  }
  if(!g.dead&&!g.done&&g.info){
   const u=g.info;g.info=null
-  if(!autoplay&&(u.PopupOnce!=='True'||!seen.has(u.ImageName))){seen.add(u.ImageName);dialog('info',u.ImageName)}
+  if(!autoplay&&(u.PopupOnce!=='True'||!seen.has(u.ImageName))){seen.add(u.ImageName)
+   if(arrival)pendingInfo=u.ImageName
+   else dialog('info',u.ImageName)}
  }
 }
 let lastRender=-100
 function animate(t){
  pollController(t)
- const dt=Math.max(0,t-frameTime);frameTime=t;now=t
+ const dt=Math.max(0,t-frameTime);frameTime=t;if(!arrival)now=t
  if(loaded&&!modal&&active&&!document.hidden){
-  if(mode==='play'){
+  if(arrival){
+   if(!arrival.settled){
+    const age=t-arrival.at
+    field()
+    if(age<1900)flare(age)
+    else arrival.settled=true
+   }
+   requestAnimationFrame(animate)
+   return
+  }
+  if(pendingInfo){
+   dialog('info',pendingInfo)
+   pendingInfo=null
+  }else if(mode==='play'){
    if(!g.dead&&!g.done&&!waitingForInput){
     elapsed+=dt
-    while(elapsed>=period()&&!modal&&!g.dead&&!g.done){elapsed-=period();tick()}
+    while(elapsed>=period()&&!arrival&&!modal&&!g.dead&&!g.done){elapsed-=period();tick()}
    }else if(g.dead&&now-deathAt>970)dialog('dead')
    else if(g.done&&now-finishedAt>580)dialog('done')
   }
@@ -398,6 +427,7 @@ const tips={
  'Popup_SaveYourBombs.jpg':['Береги бомбы','Тщательно обдумай первый ход. От него зависит, хватит ли тебе бомб.']
 }
 function panel(key,title){
+ finishReveal()
  saves.flush()
  clearInput();modal=key;$('overlay').hidden=false;$('stage').inert=true
  $('heading').textContent=title;$('body').replaceChildren();$('body').scrollTop=0
@@ -447,18 +477,34 @@ function selectLevel(){
  line('✓ Пройдено     ★ Все самоцветы','h2')
  $('body').querySelector('.current').scrollIntoView({block:'nearest'})
 }
-function soundIcon(){
- headerIcon('soundQuick',sound?'audible':'muted',sound?'Выключить звуки':'Включить звуки')
- $('soundQuick').setAttribute('aria-pressed',String(sound))
+function showAudio(){
+ const on=sound||music
+ headerIcon('soundQuick',on?'audible':'muted',on?'Выключить весь звук':'Включить звук')
+ $('soundQuick').setAttribute('aria-pressed',String(on))
+ if(modal==='options'){
+  for(const [id,title,enabled] of [['soundSetting','Звуки',sound],['musicSetting','Музыка',music]]){
+   $(id).textContent=title+' · '+(enabled?'вкл':'выкл')
+   $(id).setAttribute('aria-pressed',String(enabled))
+  }
+ }
 }
-function toggleSound(){
- sound=!sound
+function setAudio(effects,background){
+ const feedback=effects&&!sound
+ sound=effects
+ music=background
  if(mainGain)mainGain.gain.value=sound?.62:0
- soundIcon()
- if(sound)fx('MenuSelect')
+ showAudio()
+ soundtrack()
+ if(feedback)fx('MenuSelect')
+ save()
 }
-soundIcon()
-$('soundQuick').onclick=()=>{toggleSound();save()}
+showAudio()
+$('soundQuick').onclick=()=>{
+ if(sound||music){
+  restoreAudio=sound&&music?'both':sound?'sound':'music'
+  setAudio(false,false)
+ }else setAudio(restoreAudio!=='music',restoreAudio!=='sound')
+}
 function options(){
  panel('options','Настройки')
  if(saves.enabled)add(saves.status,()=>saves.sync()).id='cloudStatus'
@@ -472,8 +518,23 @@ function options(){
  option('Отмена ходов',()=>undoEnabled,()=>{undoEnabled=!undoEnabled;updateUndo()})
  line('В запасе '+saves.balance()+' ★. Отмена — '+saves.cost(false)+' ★. Каждая звезда за уровень начисляется один раз.')
  if(desktop())option('WASD и пробел',()=>extraKeys,()=>{extraKeys=!extraKeys;keyHints()})
- option('Звуки',()=>sound,toggleSound).dataset.soundSetting=''
- option('Музыка',()=>music,()=>{music=!music})
+ skinOption()
+ const graphics=add('',()=>{
+  hd=!hd
+  save()
+  graphicsLabel()
+  loaded=false
+  layout()
+  loadGraphics()
+ })
+ function graphicsLabel(){
+  graphics.textContent='Графика · '+(hd?'HD ×4':'Оригинал')
+  graphics.setAttribute('aria-pressed',String(hd))
+ }
+ graphicsLabel()
+ add('',()=>setAudio(!sound,music)).id='soundSetting'
+ add('',()=>setAudio(sound,!music)).id='musicSetting'
+ showAudio()
  if(tg?.isVersionAtLeast('6.1'))option('Вибрация',()=>vibration,()=>{vibration=!vibration;haptic()})
  const row=document.createElement('div');row.className='speed'
  const less=document.createElement('button'),more=document.createElement('button'),label=document.createElement('b')
@@ -559,6 +620,8 @@ function dialog(key,value){
  }
 }
 function back(){
+ if(arrival){finishReveal();return}
+ if(modal==='personal'){choosePersonal(false);dismiss();return}
  if(modal==='pay')return
  if(modal==='undo'&&g.dead){dialog('dead');return}
  if(!modal){if(mode==='play'&&!g.dead&&!g.done)dialog('pause');return}
@@ -584,7 +647,15 @@ $('restart').onclick=()=>{if(available())dialog('restart')}
 $('close').onclick=back
 document.addEventListener('pointerdown',unlock)
 document.addEventListener('fullscreenchange',fullState)
+$('resumeHero').onclick=finishReveal
 window.addEventListener('keydown',e=>{
+ if(costumeKey(e))return
+ if(arrival){
+  if(['Control','Shift','Alt','Meta'].includes(e.key))return
+  e.preventDefault()
+  if(!e.repeat)finishReveal()
+  return
+ }
  if(e.ctrlKey||e.altKey||e.metaKey)return
  const k=e.code
  const direction=moves[k]?k:extraKeys&&aliases[k]
@@ -601,8 +672,7 @@ window.addEventListener('keydown',e=>{
  if(k==='KeyM'){
   e.preventDefault()
   unlock()
-  const button=modal==='options'?$('body').querySelector('[data-sound-setting]'):$('soundQuick')
-  button.click()
+  $('soundQuick').click()
   return
  }
  const confirm=k==='Enter'||(extraKeys&&k==='Space')
@@ -613,6 +683,7 @@ window.addEventListener('keydown',e=>{
   else chooseMenu()
   return
  }
+ if(modal==='personal')return
  if(k==='KeyZ'&&(!modal||modal==='dead')){askUndo();return}
  if(k==='KeyR'&&mode==='play'&&(!modal||modal==='dead')){retry();return}
  if(modal)return

@@ -113,14 +113,15 @@ function step(g,cmd){
 }
 if(typeof module!=='undefined')module.exports={game,step}
 
-function draw(k,a,b,w,h){const img=pics[k];if(w)ctx.drawImage(img,a,b,w,h);else ctx.drawImage(img,a,b)}
-function part(k,s,t,w,h,a,b,d=w,e=h){ctx.drawImage(pics[k],s,t,w,h,Math.round(a),Math.round(b),d,e)}
+function draw(k,a,b,w,h){const img=pics[k];if(hd&&!w){ctx.drawImage(img,a,b,img.width/4,img.height/4);return}if(w)ctx.drawImage(img,a,b,w,h);else ctx.drawImage(img,a,b)}
+function part(k,s,t,w,h,a,b,d=w,e=h){if(hd)return drawHDPart(k,s,t,w,h,a,b,d,e);ctx.drawImage(pics[k],s,t,w,h,Math.round(a),Math.round(b),d,e)}
 function tile(k,id,i){
  if(id)part(k,((id>>6)*4+id%4)*32,(id>>2&15)*32,32,32,128+x(i)*32,y(i)*32)
 }
 function makeWater(){
  const wet=g.units.filter(u=>u.k==='Water')
  if(!wet.length)return
+ if(hd)return makeHDWater(wet)
  const c=document.createElement('canvas');c.width=192;c.height=5760
  const z=c.getContext('2d');z.drawImage(pics['waterbw.jpg'],0,0)
  const img=z.getImageData(0,0,192,5760),a=img.data,t=parseInt(wet[0].Tint||g.l.WaterTint||'806040',16)
@@ -143,7 +144,8 @@ function makeWater(){
 function floor(f){
  let l=g.l
  draw(l.Background.toLowerCase(),128,0)
- if(pics.river){
+ if(pics.river&&hd)drawHDWater(f)
+ else if(pics.river){
   let h=pics.river.getContext('2d')
   h.globalCompositeOperation='source-over'
   for(let a=0;a<512;a+=192)for(let b=0;b<480;b+=192){
@@ -172,14 +174,16 @@ function sidePanel(){
  }
  rows.forEach((s,i)=>label(s,64,142+19*(i-(rows.length-1)/2),17,'#381a08',117,false))
  let count=(v,n)=>[v,n].map(i=>String(i).padStart(2,'0')).join('/')
- label(count(g.keys,g.nk),64,247,19,'#351700',75)
- label(count(g.gems,g.ng),64,316,19,'#351700',75)
+ for(const [value,y] of [[count(g.keys,g.nk),247],[count(g.gems,g.ng),316]]){
+  if(hd)hdCounter(value,64,y)
+  else label(value,64,y,19,'#351700',75)
+ }
  g.pack.forEach((u,i)=>part('basegfx.png',0,320,32,32,22+26*i,377,27,27))
  if(autoplay)label('Показ',64,368,15,'#fff1c5')
 }
 function field(){
  const f=Math.floor(now/55),a=Math.min(1,elapsed/period()),l=g.l
- if(canvas.width===640)sidePanel()
+ if(canvas.width===(hd?2560:640))sidePanel()
  floor(f)
  for(let u of g.units){
   if(u.gone||u.taken||u.k==='Info'||u.k==='Player')continue
@@ -209,10 +213,12 @@ function field(){
  if(g.dead){
   let d=now-deathAt,from=g.dead.i
   if(g.dead.k==='Snake'&&d<300)part('basegfx.png',64,256,32,32,128+32*x(from)+(px-128-32*x(from))*d/300,py)
-  if(d<300)part('wulfstanding.png',0,0,32,64,px,py-17)
+  if(costume())drawCostume(costume(),0,px,py,false,0,d<300?-1:d-300)
+  else if(d<300)part('wulfstanding.png',0,0,32,64,px,py-17)
   else part('wulfdying.png',0,Math.min(13,Math.floor((d-300)/45))*40,40,40,px-1,py-8)
  }else if(!g.done||now-finishedAt<400){
-  part(moving?'wulfwalking.png':'wulfstanding.png',(p.face||0)*32,moving?Math.floor(a*8)*64+(g.tick%2)*512:Math.floor(f/7)%3*64,32,64,px,py-17)
+  if(costume())drawCostume(costume(),p.face||0,px,py,moving,a,-1)
+  else part(moving?'wulfwalking.png':'wulfstanding.png',(p.face||0)*32,moving?Math.floor(a*8)*64+(g.tick%2)*512:Math.floor(f/7)%3*64,32,64,px,py-17)
  }
  for(let i=0;i<240;i++){tile('basictiles.png',l.m[i]&255,i);tile('basicoverlay.png',l.o[i],i)}
  for(let i of g.effects){ctx.globalCompositeOperation='lighter';part('explosion1.jpg',Math.min(26,Math.floor(a*27))*53,0,53,64,118+x(i)*32,y(i)*32-15);ctx.globalCompositeOperation='source-over'}
